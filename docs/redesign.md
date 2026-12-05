@@ -6,10 +6,8 @@ made from. Each step has a plain-language headline, then labelled lines with
 the full values it compared (paths, hashes, commits, URLs), so anyone can
 repeat the check by hand. Each step uses values from the step before it.
 
-Sample values come from this repo's lockfile and cache.nixos.org
-(aarch64-linux). Values in `<angle brackets>`, or marked `*`, were not looked
-up for this draft (GitHub wasn't reachable from where it was written). A real
-run fills them in.
+Implemented in flox-audit 0.5.0. The other samples below are mock-ups; values in
+`<angle brackets>` stand for real hashes.
 
 ## The chain
 
@@ -28,10 +26,14 @@ build once step 5 shows the recipe produces that build path. The output says so.
 
 ## Default output: everything passes
 
+A real run of flox-audit 0.5.0 on x86_64-linux. GitHub's API wasn't reachable
+from the machine it ran on, so the tag commit (step 4), jq's signing key and
+the nixpkgs history (step 7) show their fallback lines. With API access they
+show the commit, the key and the first nixpkgs commit with links.
+
 ```
 $ flox audit jq
-
-jq 1.8.2  (aarch64-linux)
+jq 1.8.2  (x86_64-linux)
 Tracing jq from the name in your environment back to its source code.
 Each step checks the values from the step before it.
 
@@ -39,73 +41,81 @@ Each step checks the values from the step before it.
      "jq" in your environment is locked to one exact version.
        Lockfile:      ./.flox/env/manifest.lock
        Package:       jq 1.8.2
-       Recipe from:   nixpkgs (the Nix package collection), locked 2026-11-29
-       nixpkgs:       e713fda5ec9fad59317d86214b1ee646a11896ea
-                      https://github.com/NixOS/nixpkgs/commit/e713fda5ec9fad59317d86214b1ee646a11896ea
+       Recipe from:   nixpkgs (the Nix package collection), github.com/flox/nixpkgs
+       nixpkgs:       e713fda5ec9fad59317d86214b1ee646a11896ea (committed 2026-11-29)
+                      https://github.com/flox/nixpkgs/commit/e713fda5ec9fad59317d86214b1ee646a11896ea
 
  2 ✔ Version → build
      That version is one specific build, and the copy here is unchanged.
-       Build:         /nix/store/k0y48526w5ay3gixa1xg592rdp33slb0-jq-1.8.2-bin
-       Recipe:        /nix/store/4zxizi5bs118hjn5aqfg6529m9vl71i9-jq-1.8.2.drv
-       Content hash:  sha256:095ldn7vpb0py67s5l5w6lzk68mkcy0hk9kvjmhjcj5lpgxljcjl
-                      (from the cache's signed record, step 3)
-       This machine:  re-hashed all files: sha256:095ldn7vpb0py67s5l5w6lzk68mkcy0hk9kvjmhjcj5lpgxljcjl  ✔ same
+       Build:         /nix/store/0vvpq4547vfdln9nqsxvk8fmhvjl72np-jq-1.8.2-bin
+       Recipe:        /nix/store/igm13jszbc9ccczs80hvd3ml0sliwab9-jq-1.8.2.drv
+       Content hash:  sha256:170dvad2jnqk5g589xd6l2m6cypbjwg9jhrvn3rbwk2b00r2x29c
+                      (from cache.nixos.org's signed record, step 3)
+       This machine:  re-hashed all files: sha256:170dvad2jnqk5g589xd6l2m6cypbjwg9jhrvn3rbwk2b00r2x29c  ✔ same
 
  3 ✔ Build → signature
-     The build's record is signed by cache.nixos.org, and the signature is valid.
-       Cache record:  https://cache.nixos.org/k0y48526w5ay3gixa1xg592rdp33slb0.narinfo
+     The build's record is signed by the NixOS project's build service
+     (cache.nixos.org-1), and the signature is valid.
+       Cache record:  https://cache.nixos.org/0vvpq4547vfdln9nqsxvk8fmhvjl72np.narinfo
        Signed by:     cache.nixos.org-1
        Public key:    cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
                       (Nix's built-in default key for cache.nixos.org)
-       Covers:        build path, content hash and dependencies above
-       Note:          the cache built it from recipe rrpi4j75xngvdah7h5dgknz5kwarr3ix-jq-1.8.2.drv.
-                      It differs from yours only in how the source is downloaded
-                      (e.g. mirror list); both give the same build path (step 5).
+       Result:        signature valid  ✔
+       Covers:        the build path, content hash and dependencies
+       Note:          The cache built it from recipe
+                      5c9g00v8bsa7nh8hy7jc0akirfxp04i4-jq-1.8.2.drv. Different
+                      recipes can give the same build when they differ only in
+                      how the source is fetched (such as the list of mirrors).
+                      Step 5 checks that yours gives this build.
+       Your copy:     signed by cache.nixos.org-1, signature valid  ✔
 
  4 ✔ Build → upstream source
-     The recipe for this build uses jq's own 1.8.2 release.
-       Recipe file:   pkgs/by-name/jq/jq/package.nix*
-                      https://github.com/NixOS/nixpkgs/blob/e713fda5ec9fad59317d86214b1ee646a11896ea/pkgs/by-name/jq/jq/package.nix*
+     The recipe for this build uses source from github.com/jqlang/jq.
+       Recipe file:   pkgs/by-name/jq/jq/package.nix
+                      https://github.com/flox/nixpkgs/blob/e713fda5ec9fad59317d86214b1ee646a11896ea/pkgs/by-name/jq/jq/package.nix#L124
        Source:        https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz
-       Source sha256: <64 hex characters>
-                      (written in the recipe as sha256-<base64>)
+       Source sha256: 71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af
+                      (written in the recipe as sha256-cbjW6PX+gfbG0NEQ44kiUfbOdu0JWr0xXibm4Rk6868=)
        Upstream repo: https://github.com/jqlang/jq
-       Release tag:   jq-1.8.2  https://github.com/jqlang/jq/releases/tag/jq-1.8.2
-       Tag commit:    <40 hex characters>
-                      https://github.com/jqlang/jq/commit/<40 hex characters>
-       Why it holds:  the build path is computed from the recipe, and the recipe
-                      names this exact file and sha256 (confirmed in step 5).
+       Release tag:   jq-1.8.2
+                      https://github.com/jqlang/jq/tree/jq-1.8.2
+       Tag commit:    couldn't look it up (GitHub API unavailable or
+                      rate-limited)
+       Why it holds:  The build path is computed from the recipe, and the
+                      recipe names this exact source and hash (confirmed in
+                      step 5).
 
  5 ✔ Recipe re-checked
-     Re-reading the recipe from nixpkgs gives the same recipe and build.
-       Re-read:       jq at nixpkgs e713fda5ec9fad59317d86214b1ee646a11896ea
-       Recipe:        /nix/store/4zxizi5bs118hjn5aqfg6529m9vl71i9-jq-1.8.2.drv  ✔ same as step 2
-       Build:         /nix/store/k0y48526w5ay3gixa1xg592rdp33slb0-jq-1.8.2-bin  ✔ same as step 2
-       This doesn't rebuild jq; it recomputes what the recipe would build.
+     Re-reading the recipe from nixpkgs gives the same build. This doesn't
+     rebuild jq; it works out what the recipe would build.
+       Re-read:       jq at github.com/flox/nixpkgs commit e713fda5ec9fad59317d86214b1ee646a11896ea
+       Recipe:        /nix/store/igm13jszbc9ccczs80hvd3ml0sliwab9-jq-1.8.2.drv  ✔ same (step 2)
+       Build:         /nix/store/0vvpq4547vfdln9nqsxvk8fmhvjl72np-jq-1.8.2-bin  ✔ same (step 2)
 
  6 ✔ Source re-downloaded
-     Downloading jq's release again today gives the exact same file.
+     Downloading the source again today gives the exact same file.
        Downloaded:    https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz
-       Expected:      sha256 <64 hex characters>  (step 4)
-       Got:           sha256 <64 hex characters>  ✔ same
+       Expected:      sha256 71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  (step 4)
+       Got:           sha256 71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  ✔ same
 
  7 ✔ Independent records agree
-     Two records kept apart from this download agree on the same sha256.
+     Two separate records agree on the same file.
        jq project
-         Checksums:   https://github.com/jqlang/jq/blob/jq-1.8.2/sig/v1.8.2/sha256sum.txt*
-         Signature:   https://github.com/jqlang/jq/blob/jq-1.8.2/sig/v1.8.2/sha256sum.txt.asc*
-         Signing key: <40 hex character fingerprint>
-                      from jq's repository (sig/jq-release-new.key*), the same site
-                      as the download
-         Result:      lists jq-1.8.2.tar.gz with sha256 <64 hex characters>  ✔ same
-                      signature valid
+         Signature:   https://github.com/jqlang/jq/blob/HEAD/sig/v1.8.2/jq-1.8.2.tar.gz.asc
+         Note:        flox audit couldn't check this signature: its key wasn't
+                      found online.
+         Checksums:   https://github.com/jqlang/jq/releases/download/jq-1.8.2/sha256sum.txt
+         Result:      lists jq-1.8.2.tar.gz with sha256 71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  ✔ same
+         Note:        A checksum posted on the same site as the download, not a
+                      signature.
        nixpkgs
-         First recorded: <date>, <N> hours after jq's release
-                         https://github.com/NixOS/nixpkgs/commit/<40 hex characters>
-         Result:      same sha256 then and now  ✔ same
+         Recorded:    since at least 2026-11-29 (the nixpkgs commit your lockfile pins)
+         Note:        flox audit couldn't look up the recipe's history (GitHub
+                      API), so this uses the pinned commit's date.
+         Result:      same hash then and now  ✔ same
 
 Result: all 7 links check out.
-Not covered: this doesn't rebuild jq or review its code (see --help).
+Not covered: this doesn't rebuild jq or review its code.
 ```
 
 ### Lines that appear only when they apply
@@ -113,8 +123,8 @@ Not covered: this doesn't rebuild jq or review its code (see --help).
 | Situation | Line (under the step) |
 |---|---|
 | Local copy came from a mirror with its own key (step 3) | `Your copy:  signed by niks3.numtide.com-1, not a key above. Step 2 re-hashed it instead.` |
-| Not installed on this machine (step 2) | `This machine:  – not installed, nothing to re-hash.` |
-| Source is a plain release file, not on GitHub (step 4) | `Release tag:  none. GNU publishes release files, not commits.` |
+| Not installed on this machine (step 2) | `This machine:  not installed, nothing to re-hash` |
+| Source is a plain release file, not on GitHub (step 4) | `Upstream:  a release file from ftp.gnu.org; no commit is published with it` |
 | Key came from somewhere stronger or weaker (step 7) | The `Signing key` line says where it came from, as in 0.3.3's table. |
 | Project publishes nothing (step 7) | `jq project:  publishes no signature or checksum to compare.` |
 | Recipe and cache built from the same recipe (step 3) | The `Note` line is left out. |
@@ -161,7 +171,7 @@ Result: 5 links check out, 2 don't apply.
 To check it end to end, rebuild from that commit and compare the build path.
 ```
 
-## Logic changes from 0.3.3
+## Logic changes from 0.4.0 (implemented in 0.5.0)
 
 - **Regroup.** Old 4 (local re-hash) becomes new 2. Old 2 and 3 (who signed, is it genuine) merge into new 3.
 - **Show what was compared.** Every check prints both sides in full (expected, then actual) with `✔ same` / `✘ different`. Commits get a GitHub link. Hashes are never shortened.
