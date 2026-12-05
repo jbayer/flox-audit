@@ -438,7 +438,8 @@ hash_line() {
 }
 
 # The nixpkgs file that writes the source hash, when it isn't the file that
-# defines src. Looks in that file's directory first, then the whole tree.
+# defines src. Looks in that file's directory first, including data files the
+# recipe reads (claude-code/manifest.zst.json, say), then the whole tree.
 # Files that define a src of their own are other recipes using the same source
 # (postgresql/libpq.nix, say), so they're skipped. Answers only if exactly one
 # file is left.
@@ -447,7 +448,7 @@ hash_file() {
   root=${near%%-source/*}-source; dir=$(dirname "$near")
   for f in "$@"; do
     [ -n "$f" ] || continue
-    found=$(grep -lF -- "$f" "$dir"/*.nix 2>/dev/null | own_src_free || true)
+    found=$(grep -lF -- "$f" "$dir"/*.nix "$dir"/*.json "$dir"/*.toml 2>/dev/null | own_src_free || true)
     [ -n "$found" ] || found=$(grep -rlF --include='*.nix' -- "$f" "$root" 2>/dev/null | own_src_free || true)
     if [ -n "$found" ] && [ "$(wc -l <<<"$found")" -eq 1 ]; then echo "$found"; return; fi
   done
