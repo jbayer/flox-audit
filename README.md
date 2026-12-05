@@ -1,16 +1,31 @@
 # flox audit
 
-`flox audit` traces a package in a Flox environment back to where it came from: the signed binary, the build recipe, the pinned nixpkgs commit, the source code, and what the project itself published. Each link is checked with a hash or a signature, and the output says in plain words what could and couldn't be checked.
+`flox audit` traces a package in a Flox environment back to the source code it was made from. Each link is checked with a hash or a signature. Every step says in plain words what it found, then lists the exact paths, hashes, commits and URLs it compared, so you can repeat any check by hand.
 
 ```
-binary on disk -> cache signature -> build recipe -> pinned nixpkgs commit -> source -> independent records (nixpkgs, project's signature)
+name -> version -> build -> signature -> upstream source -> recipe re-checked -> source re-downloaded -> independent records
 ```
 
-```sh
+```
 $ flox audit jq
+jq 1.8.2  (x86_64-linux)
 ...
-Summary
-   6 passed, 0 failed, 0 not checked, 0 can't check
+ 2 ✔ Version → build
+     That version is one specific build, and the copy here is unchanged.
+       Build:         /nix/store/0vvpq4547vfdln9nqsxvk8fmhvjl72np-jq-1.8.2-bin
+       Recipe:        /nix/store/igm13jszbc9ccczs80hvd3ml0sliwab9-jq-1.8.2.drv
+       Content hash:  sha256:170dvad2jnqk5g589xd6l2m6cypbjwg9jhrvn3rbwk2b00r2x29c
+                      (from cache.nixos.org's signed record, step 3)
+       This machine:  re-hashed all files: sha256:170dvad2jnqk5g589xd6l2m6cypbjwg9jhrvn3rbwk2b00r2x29c  ✔ same
+...
+ 6 ✔ Source re-downloaded
+     Downloading the source again today gives the exact same file.
+       Downloaded:    https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz
+       Expected:      sha256 71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  (step 4)
+       Got:           sha256 71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  ✔ same
+...
+Result: all 7 links check out.
+Not covered: this doesn't rebuild jq or review its code.
 ```
 
 ## Requirements
@@ -87,7 +102,7 @@ flox audit [-d <dir> | -r <owner>/<name>] [--quick] [--no-key-fetch] <package>
 |---|---|
 | `-d, --dir <dir>` | Environment directory. Defaults to the current directory. |
 | `-r, --remote <owner>/<name>` | A FloxHub environment you have activated on this machine before. |
-| `--quick` | Skip steps 5 to 7. These download nixpkgs and the package source, which takes longer. |
+| `--quick` | Skip steps 4 to 7. These download nixpkgs and the package source, which takes longer. |
 | `--no-key-fetch` | In step 7, don't look up signing keys online. Only keys in `FLOX_AUDIT_GPG_KEYS` are used. |
 | `-h, --help` | Show help. |
 | `-V, --version` | Show the version. |
@@ -99,7 +114,7 @@ flox audit jq                              # environment in the current director
 flox audit myorg/mytool                    # a FloxHub catalog package, by its full name
 flox audit -d ~/src/myapp python3          # another environment
 flox audit -r jbayer/default flox-agent    # a FloxHub environment
-flox audit --quick curl                    # signature and hash checks only
+flox audit --quick curl                    # steps 1 to 3: version, build and signature only
 ```
 
 ### Exit status
@@ -112,21 +127,25 @@ flox audit --quick curl                    # signature and hash checks only
 
 ## What each step checks
 
+Each step has a mark: `✔` passed, `✘` failed, `?` couldn't be checked, `–` doesn't apply. Without a UTF-8 terminal they read `PASS`, `FAIL`, `????` and `n/a`. Set `NO_COLOR` to turn off colour.
+
 ### Packages from nixpkgs
 
-1. **What did Flox record?** `.flox/env/manifest.lock` records the nixpkgs commit, the build recipe (`.drv`) and the output path for each system.
-2. **Who built and signed it?** Asks cache.nixos.org and cache.flox.dev for their record of that output and shows who signed it.
-3. **Are those signatures genuine?** `nix store verify` checks the cache's signature using only the public keys listed below. It also checks the copy on your machine.
-4. **Has the copy on this machine been changed?** Nix re-hashes every file in the store path and compares it with the signed hash. A modified file fails here.
-5. **Does the recorded recipe really produce this build?** Evaluates the package again from the pinned nixpkgs commit. The result has to produce the exact output path that was signed.
-6. **Is the source code the same as when the recipe was written?** Downloads the source again and checks it against the hash in the recipe. Nix fails the download if the bytes don't match.
-7. **Do independent records agree on this source?** Finds when nixpkgs first recorded this source, and checks it against any signature or checksum the project published. See [Step 7](#step-7-independent-records) below.
+1. **Name → version.** Finds the package in `.flox/env/manifest.lock` and shows its version and the nixpkgs commit the recipe comes from, with a link.
+2. **Version → build.** Shows the exact build (Nix store path) and recipe (`.drv`) the lockfile recorded, and the content hash from the cache's signed record. If the build is on this machine, Nix re-hashes every file and the result has to match that signed hash. A modified file, or a copy built somewhere else, fails here.
+3. **Build → signature.** Shows the cache record (`.narinfo`), who signed it and the full public key, and checks the signature with `nix store verify` using only the keys listed below. It also says who signed the copy on this machine.
+4. **Build → upstream source.** Reads the recipe from the pinned nixpkgs commit and shows the recipe file (with a link to the line), the source URL and its sha256 in hex, the upstream GitHub repository, the release tag and the commit it points to. The build path is computed from the recipe, so a recipe that names this source and gives this build path ties the two together. That second part is step 5.
+5. **Recipe re-checked.** Compares the recipe and build path the pinned nixpkgs commit gives today with the ones in the lockfile. The build path has to match. This doesn't rebuild the program.
+6. **Source re-downloaded.** Downloads the source again from the URL in the recipe, hashes it, and shows the expected and actual hashes side by side.
+7. **Independent records agree.** Shows the project's own signature or checksum list and the signing key, and the nixpkgs commit that first recorded this hash, with links. See [Step 7](#step-7-independent-records) below.
+
+At the end, `Result:` says whether every link checks out, or names the first step where the chain breaks.
 
 ### Packages published to a Flox catalog
 
-Packages you or your team build and publish with Flox go through steps 1 to 4 the same way, using the local copy's signatures. Step 5 then shows the publisher's repository and commit, and checks that the commit can be fetched. Private repositories are checked if your saved git credentials can read them. `flox audit` never prompts for credentials.
+Steps 1 to 3 work the same way, using the local copy's signatures when no public cache has the build. Step 4 shows the publisher's repository and commit, and step 5 checks that the commit can be fetched. Private repositories are checked if your saved git credentials can read them. `flox audit` never prompts for credentials. Steps 6 and 7 don't apply.
 
-A package published to a catalog was built on the publisher's machine or CI. To check it end to end, rebuild it from that commit and compare the output path.
+A package published to a catalog was built on the publisher's machine or CI. To check it end to end, rebuild it from that commit and compare the build path.
 
 ## Step 7: independent records
 
@@ -136,16 +155,16 @@ Step 6 proves today's download matches the hash in the nixpkgs recipe. Step 7 as
 
 **The project's own signature or checksum is the second record**, when the project publishes one. `flox audit` checks it against the same file and says where the signing key came from:
 
-| What step 7 says | Where the key came from |
+| Step 7's `Key from:` line | Where the key came from |
 |---|---|
-| key you supplied | `FLOX_AUDIT_GPG_KEYS`, a key you got yourself. The strongest, as long as you got it through a channel the download site doesn't control. |
-| key from kernel.org's keyring, kept separately from the downloads | A curated keyring on a different system from the download server (git and other kernel.org releases). |
-| key the signer also publishes on their own domain | A public key directory, confirmed by the signer's own email domain (xz, via tukaani.org). |
-| key from the GNU project's keyring | A curated keyring on the same server as the download (ftp.gnu.org). |
-| key from the project's GitHub repository | The same GitHub repository as the download (jq keeps its signatures and key in `sig/`). |
-| checksum posted next to the download | No signature, only a checksum file on the same site. |
+| FLOX_AUDIT_GPG_KEYS (a key you supplied) | `FLOX_AUDIT_GPG_KEYS`, a key you got yourself. The strongest, as long as you got it through a channel the download site doesn't control. |
+| kernel.org's keyring of release signers, kept apart from the download server | A curated keyring on a different system from the download server (git and other kernel.org releases). |
+| …, and the signer also publishes it on tukaani.org | A public key directory, confirmed by the signer's own email domain (xz, via tukaani.org). |
+| the GNU project's keyring, on the same server as the download | A curated keyring on the same server as the download (ftp.gnu.org). |
+| github.com/jqlang/jq (sig/…), the same site as the download | The same GitHub repository as the download (jq keeps its signatures and key in `sig/`). |
+| (a `Checksums:` line instead) | No signature, only a checksum file on the same site. |
 
-When both records agree, step 7 says "two independent sources agree". When the project publishes nothing to compare with, or its key could only be found in a public key directory (where anyone can upload a key under any name), step 7 still passes on the nixpkgs record and says what's missing.
+When both records agree, step 7 says "Two separate records agree". When the project publishes nothing to compare with, or its key could only be found in a public key directory (where anyone can upload a key under any name), step 7 still passes on the nixpkgs record and says what's missing.
 
 Step 7 fails if:
 
@@ -179,15 +198,15 @@ The first time `flox audit` sees a valid signature for a project, it saves the s
 
 ## Reading the output
 
-**"cache first built it from … (lockfile recipe differs; same output, checked in step 5)"**
+**"The cache built it from recipe …" (step 3)**
 
 This is a note, not a failure. Two recipes can produce the same output when they differ only in how inputs are downloaded, such as the list of source URLs. The cache records whichever recipe it built first. Step 5 checks what matters: that your lockfile's recipe produces the exact output that was signed. You'll see this for `curl`, for example.
 
-**"local copy has no signature from the keys above"**
+**"Your copy: signed by …, not a key above" (step 3)**
 
-Your Nix config may download from a mirror that signs with its own key. The store path and content hash are the same either way, and step 4 still re-hashes the contents.
+Your Nix config may download from a mirror that signs with its own key. The store path and content hash are the same either way, and step 2 still re-hashes the contents.
 
-## Trusted cache keys (steps 2 and 3)
+## Trusted cache keys (step 3)
 
 `flox audit` checks binary cache signatures against these public keys:
 
@@ -205,7 +224,7 @@ FLOX_AUDIT_EXTRA_KEYS="mycompany-1:..." flox audit my-tool
 ## Limits
 
 - `-r` reads the lockfile Flox keeps for that environment under `~/.cache/flox/remote/`. Activate the environment once on the machine first.
-- Steps 6 and 7 need the package to have a single `src`. Packages built from several sources show a note and skip the check.
+- Steps 4, 6 and 7 need the package to have a single `src`. Packages built from several sources show a note and skip the check.
 - Step 7 can't detect a release that was bad from the start. The records show the file hasn't changed and who signed it, not that the code is safe. The 2024 xz backdoor was in a properly signed release that nixpkgs recorded.
 - `flox audit` checks one package at a time.
 

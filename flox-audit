@@ -3,12 +3,16 @@
 # Copyright (c) 2026 James Bayer. MIT License; see LICENSE.
 set -euo pipefail
 
-VERSION="0.4.0"
+VERSION="0.5.0"
 
 usage() {
   cat <<'EOF'
-Trace a package in a Flox environment back to its signed binary, build recipe
-and source, checking each link with a fingerprint (hash) or a signature.
+Trace a package in a Flox environment back to the source code it was made
+from, checking each link with a fingerprint (hash) or a signature:
+
+  1 name -> version        2 version -> build      3 build -> signature
+  4 build -> source        5 recipe re-checked     6 source re-downloaded
+  7 independent records agree
 
 Usage:
   flox audit [-d <dir> | -r <owner>/<name>] [--quick] <package>
@@ -20,7 +24,7 @@ installed from (myorg/mytool for a FloxHub catalog package).
 Options:
   -d, --dir <dir>        Environment directory (default: current directory)
   -r, --remote <o>/<n>   A FloxHub environment you have used on this machine
-      --quick            Skip steps 5-7 (they download the recipe and source)
+      --quick            Skip steps 4-7 (they download the recipe and source)
       --no-key-fetch     In step 7, don't look up signing keys online; use only
                          the keys in FLOX_AUDIT_GPG_KEYS
   -h, --help             Show this help
@@ -34,8 +38,12 @@ Environment:
   FLOX_AUDIT_KNOWN_KEYS  Where step 7 remembers each project's signing key
                          (default ~/.config/flox-audit/known-keys).
   FLOX_AUDIT_EXTRA_KEYS  Extra Nix signing keys to trust in step 3.
-  GITHUB_TOKEN           Used for GitHub API lookups in step 7 when the GitHub
-                         CLI (gh) isn't logged in.
+  GITHUB_TOKEN           Used for GitHub API lookups (steps 4 and 7) when the
+                         GitHub CLI (gh) isn't logged in.
+  NO_COLOR               Turn off colour.
+
+What it doesn't cover: it doesn't rebuild the program from source, and it
+can't tell you whether the code itself is safe.
 
 Examples:
   flox audit jq
@@ -50,17 +58,51 @@ EOF
 nixx() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
 
 # ---------- output ----------
+# Each step is buffered, then printed as "N ✔ Title" followed by a one-line
+# answer (say) and "Label: value" rows (row), so the mark reflects the result.
 KEY_FETCH=${KEY_FETCH:-1}
-PASSED=0; FAILED=0; NOTCHK=0; CANT=0; CUR=""; SUMMARY=()
-line()   { local tag=$1 first=$2; shift 2
-           printf '   %-12s %s\n' "$tag" "$first"
-           local l; for l in "$@"; do printf '   %-12s %s\n' "" "$l"; done; }
-pass()   { PASSED=$((PASSED + 1)); line "PASS" "$@"; }
-fail()   { FAILED=$((FAILED + 1)); line "FAIL" "$@"; SUMMARY+=("FAIL          $CUR. $1"); }
-notchk() { NOTCHK=$((NOTCHK + 1)); line "NOT CHECKED" "$@"; SUMMARY+=("NOT CHECKED   $CUR. $1"); }
-cant()   { CANT=$((CANT + 1)); line "CAN'T CHECK" "$@"; SUMMARY+=("CAN'T CHECK   $CUR. $1"); }
-info()   { local l; for l in "$@"; do printf '   %s\n' "$l"; done; }
-step()   { CUR=$1; echo; echo "$1. $2"; }
+if [ "$(locale charmap 2>/dev/null || true)" = "UTF-8" ]; then
+  ARROW="→"; M_PASS="✔"; M_FAIL="✘"; M_NA="–"; M_CANT="?"; SAME="✔ same"; DIFF="✘ different"; OK="✔"
+else
+  ARROW="->"; M_PASS="PASS"; M_FAIL="FAIL"; M_NA="n/a"; M_CANT="????"; SAME="(same)"; DIFF="(DIFFERENT)"; OK="(ok)"
+fi
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  C_OK=$'\033[32m'; C_BAD=$'\033[31m'; C_WARN=$'\033[33m'; C_B=$'\033[1m'; C_OFF=$'\033[0m'
+else
+  C_OK=""; C_BAD=""; C_WARN=""; C_B=""; C_OFF=""
+fi
+PASSED=0; FAILED=0; CANT=0; NA=0; FIRST_FAIL=""; NOT_CHECKED=""; FAIL_LIST=""
+STEP_N=""; STEP_T=""; STEP_BUF=()
+
+begin() { STEP_N=$1; STEP_T=$2; STEP_BUF=(); }
+# A plain-language sentence under the step title, wrapped.
+say() { local l; while IFS= read -r l; do STEP_BUF+=("     ${l% }"); done < <(fold -s -w 74 <<<"$*"); }
+# "Label: value", with any further values on their own aligned lines. Values are
+# never wrapped, so hashes, paths and URLs can be copied whole.
+row() {
+  local label=$1 v; shift
+  for v in "$@"; do STEP_BUF+=("$(printf '       %-15s%s' "$label" "$v")"); label=""; done
+}
+# Like row, but wraps a sentence.
+rowp() {
+  local label=$1 l; shift
+  while IFS= read -r l; do STEP_BUF+=("$(printf '       %-15s%s' "$label" "${l% }")"); label=""; done < <(fold -s -w 58 <<<"$*")
+}
+sub() { STEP_BUF+=("       $1"); }
+# end <pass|fail|cant|na>
+end() {
+  local mark color
+  case "$1" in
+    pass) mark=$M_PASS; color=$C_OK;   PASSED=$((PASSED + 1)) ;;
+    fail) mark=$M_FAIL; color=$C_BAD;  FAILED=$((FAILED + 1)); [ -n "$FIRST_FAIL" ] || FIRST_FAIL="$STEP_N ($STEP_T)"
+          FAIL_LIST="${FAIL_LIST:+$FAIL_LIST, }$STEP_N" ;;
+    cant) mark=$M_CANT; color=$C_WARN; CANT=$((CANT + 1)); NOT_CHECKED="${NOT_CHECKED:+$NOT_CHECKED, }$STEP_N" ;;
+    na)   mark=$M_NA;   color="";      NA=$((NA + 1)) ;;
+  esac
+  echo
+  printf ' %s %s%s%s %s%s%s\n' "$STEP_N" "$color" "$mark" "$C_OFF" "$C_B" "$STEP_T" "$C_OFF"
+  local l; for l in ${STEP_BUF[@]+"${STEP_BUF[@]}"}; do printf '%s\n' "$l"; done
+}
 
 signer_name() {
   case "$1" in
@@ -70,6 +112,7 @@ signer_name() {
     *)                   echo "$1" ;;
   esac
 }
+
 
 # ---------- step 7 helpers ----------
 # Map Nix mirror:// URLs to a real download site that also hosts signatures.
@@ -360,23 +403,79 @@ gap_text() {
   echo "$((s / 86400)) days after the $project project released it"
 }
 
-# Wrap <text> to <width>, starting lines with <first> and then <rest>.
-wrap() {
-  local width=$1 first=$2 rest=$3 text=$4 l p=$2
-  while IFS= read -r l; do printf '%s%s\n' "$p" "${l% }"; p=$rest; done < <(fold -s -w "$width" <<<"$text")
+
+# ---------- step 4 helpers ----------
+# A hash in hex, as sha256sum prints it. Takes SRI (sha256-...), prefixed
+# (sha256:...) or bare hashes with an algorithm.
+to_hex() {
+  local h=$1 algo=${2:-sha256}
+  case "$h" in
+    *-*|*:*) nixx hash convert --to base16 "$h" 2>/dev/null ;;
+    *)       nixx hash convert --hash-algo "$algo" --to base16 "$h" 2>/dev/null ;;
+  esac
+}
+# A hash in SRI form (sha256-...).
+to_sri() {
+  local h=$1 algo=${2:-sha256}
+  case "$h" in
+    *-*|*:*) nixx hash convert --to sri "$h" 2>/dev/null ;;
+    *)       nixx hash convert --hash-algo "$algo" --to sri "$h" 2>/dev/null ;;
+  esac
+}
+
+# The commit a GitHub tag points to, following annotated tags.
+tag_commit() {
+  local repo=$1 tag=$2 j t s
+  j=$(gh_get "repos/$repo/git/ref/tags/$tag") || return 1
+  t=$(jq -r '.object.type // empty' <<<"$j" 2>/dev/null); s=$(jq -r '.object.sha // empty' <<<"$j" 2>/dev/null)
+  if [ "$t" = tag ]; then
+    s=$(gh_get "repos/$repo/git/tags/$s" | jq -r '.object.sha // empty' 2>/dev/null) || return 1
+  fi
+  [[ $s =~ ^[0-9a-f]{40}$ ]] && echo "$s"
+}
+
+# Work out the upstream GitHub repository and ref from a source's URL or its
+# fetchFromGitHub attributes. Sets UP_REPO and UP_REF (both may stay empty).
+upstream_of() {
+  local url=$1 owner=$2 repo=$3 rev=$4 tag=$5 git=$6 p
+  UP_REPO=""; UP_REF=""
+  if [ -n "$owner" ] && [ -n "$repo" ] && { [[ $git == *github.com* ]] || [[ $url == https://github.com/* ]]; }; then
+    UP_REPO="$owner/$repo"; UP_REF=${tag:-$rev}
+  elif [[ $url == https://github.com/*/*/releases/download/* ]]; then
+    UP_REPO=$(github_release_repo "$url"); p=${url#*/releases/download/}; UP_REF=${p%%/*}
+  elif [[ $url == https://github.com/*/*/archive/* ]]; then
+    p=${url#https://github.com/}; UP_REPO=$(cut -d/ -f1-2 <<<"$p")
+    p=${p#*/archive/}; p=${p#refs/tags/}; p=${p%.tar.gz}; p=${p%.zip}; UP_REF=$p
+  fi
+  UP_REF=${UP_REF#refs/tags/}
+}
+
+# ---------- step 7 ----------
+# Rows for the project's own record, collected by project_evidence.
+PE_ROWS=(); PE_AGREE=0; PE_FAIL=0
+pe()  { local IFS=$'\037'; PE_ROWS+=("row$IFS$*"); }
+pep() { local IFS=$'\037'; PE_ROWS+=("rowp$IFS$*"); }
+pe_flush() {
+  local r kind; local -a a
+  for r in ${PE_ROWS[@]+"${PE_ROWS[@]}"}; do
+    IFS=$'\037' read -r -a a <<<"$r"
+    kind=${a[0]}
+    "$kind" "${a[@]:1}"
+  done
 }
 
 # step7 <project> <urls> <local source> <forge:true|false> <flat|recursive>
-#       <source hash> <nixpkgs repo> <nixpkgs rev> <rev date> <recipe file> <still matches:true|false>
+#       <source hash> <nixpkgs repo> <nixpkgs rev> <rev date> <recipe file>
+#       <still matches:true|false|unknown> <source hash in hex>
 step7() {
-  local project=$1 urls=$2 src=$3 forge=$4 mode=$5 hash=$6 nrepo=$7 nrev=$8 nrevdate=$9 recipe=${10} same=${11}
-  step 7 "Do independent records agree on this source?"
-  local keywarn=""
+  local project=$1 urls=$2 src=$3 forge=$4 mode=$5 hash=$6 nrepo=$7 nrev=$8 nrevdate=$9 recipe=${10} same=${11} hex=${12}
+  begin 7 "Independent records agree"
+  PE_ROWS=(); PE_AGREE=0; PE_FAIL=0
+
+  local keywarn="" l
   if [ -n "${FLOX_AUDIT_GPG_KEYS:-}" ] && command -v gpg >/dev/null; then
     keywarn=$(check_user_keys)
-    [ -n "$keywarn" ] && while IFS= read -r l; do
-      case "$l" in "  "*) info "      ${l#  }" ;; *) info "Note: $l" ;; esac
-    done <<<"$keywarn"
+    [ -n "$keywarn" ] && while IFS= read -r l; do pep "  Note:" "${l#  }"; done <<<"$keywarn"
   fi
 
   local u url=""
@@ -386,68 +485,75 @@ step7() {
     case "$u" in https://*|http://*) url=$u; break ;; esac
   done
 
-  # The project's own evidence: one agreeing source (agree) and/or notes.
-  local agree="" thing=file
-  local -a notes=()
+  local thing=file
   [ "$mode" = flat ] || thing=source
-
   if [ "$forge" = true ]; then
     local host=${url#*://}; host=${host%%/*}
     case "$host" in github.com) host=GitHub ;; gitlab.com) host=GitLab ;; codeberg.org) host=Codeberg ;; "") host="the code host" ;; esac
-    notes+=("The source is an archive $host generates from the code, so the $project project has no file of its own to compare with.")
+    pep "  Note:" "The source is an archive $host generates from the code, so the $project project has no file of its own to sign or list."
   elif [ "$mode" != flat ] || [ ! -f "$src" ]; then
-    notes+=("The source is unpacked, so there's no single file to compare with the $project project's signature or checksum.")
+    pep "  Note:" "The source is unpacked, so there's no single file to compare with the $project project's signature or checksum."
   elif [ -z "$url" ]; then
-    notes+=("flox audit can't look for the $project project's signature on this download site (${ulist[0]}).")
+    pep "  Note:" "flox audit can't look for the $project project's signature on this download site (${ulist[0]})."
   else
-    project_evidence || return 0
+    project_evidence
   fi
 
   # The nixpkgs record.
-  local rec kind csha cdate when gap="" rel
+  local -a nrows=()
+  local rec kind csha cdate rel gap="" since
   if [ -n "$recipe" ] && rec=$(nixpkgs_first_record "$nrepo" "$nrev" "$recipe" "$hash") && [ -n "$rec" ]; then
     read -r kind csha cdate <<<"$rec"
     if [ "$kind" = exact ]; then
+      since="${cdate%%T*}, in commit $csha"
       rel=$(release_date "$url" || true)
       [ -n "$rel" ] && gap=$(gap_text "$project" "$rel" "$cdate" || true)
-      when="nixpkgs recorded this exact $thing on ${cdate%%T*} (commit ${csha:0:12})${gap:+, $gap}"
     else
-      when="nixpkgs has recorded this exact $thing since at least ${cdate%%T*} (commit ${csha:0:12})"
+      since="since at least ${cdate%%T*}, in commit $csha"
     fi
   else
-    if [ -n "$nrevdate" ]; then
-      when="nixpkgs has recorded this exact $thing since at least $nrevdate (the nixpkgs commit your lockfile pins)"
-    else
-      when="nixpkgs has recorded this exact $thing since the nixpkgs commit your lockfile pins"
-    fi
+    csha=""
+    since="since at least ${nrevdate:-the pinned commit} (the nixpkgs commit your lockfile pins)"
   fi
 
-  local -a out=()
-  local n
-  if [ "$same" = true ]; then
-    if [ -n "$agree" ]; then
-      out+=("Yes, two independent sources agree:")
-      while IFS= read -r n; do out+=("$n"); done < <(wrap 72 "- " "  " "$when, and today's download still matches.")
-      while IFS= read -r n; do out+=("$n"); done < <(wrap 72 "- " "  " "$agree")
-    else
-      while IFS= read -r n; do out+=("$n"); done < <(wrap 74 "" "" "Yes. $when, and today's download still matches.")
-    fi
-    for n in ${notes[@]+"${notes[@]}"}; do
-      while IFS= read -r l; do out+=("$l"); done < <(wrap 74 "" "" "$n")
-    done
-    pass "${out[@]}"
+  # Headline and mark.
+  local status=pass
+  if [ "$same" = false ]; then
+    status=fail
+    say "Today's download doesn't match what was recorded."
+    [ "$PE_AGREE" = 1 ] && say "The $project project's record agrees with the recipe, so the file on the server changed after the project released it. Your installed $project was built from the original file."
+  elif [ "$PE_FAIL" = 1 ]; then
+    status=fail
+    say "The $project project's own record does NOT agree with this source."
+  elif [ "$same" = unknown ]; then
+    status=cant
+    say "Step 6 couldn't download the source today, so there's nothing to compare."
+  elif [ "$PE_AGREE" = 1 ]; then
+    say "Two separate records agree on the same $thing."
   else
-    out+=("No. Today's download doesn't match what nixpkgs recorded (see step 6).")
-    while IFS= read -r n; do out+=("$n"); done < <(wrap 74 "" "" "${when/nixpkgs/For reference, nixpkgs}.")
-    [ -n "$agree" ] && while IFS= read -r n; do out+=("$n"); done < <(wrap 74 "" "" \
-      "$agree The file nixpkgs recorded is the one the $project project released, so the file on the server has changed since.")
-    fail "${out[@]}"
+    say "nixpkgs' record agrees. The $project project has nothing flox audit could check."
   fi
+
+  sub "$project project"
+  [ ${#PE_ROWS[@]} -gt 0 ] || pep "  Note:" "Nothing to compare."
+  pe_flush
+  sub "nixpkgs"
+  row "  Recorded:" "$since"
+  [ -n "$csha" ] && row "" "https://github.com/$nrepo/commit/$csha"
+  [ -n "$gap" ] && row "  Released:" "${rel%%T*}; nixpkgs recorded it $gap"
+  [ "${kind:-}" = atleast ] && rowp "  Note:" "The recipe file's history may start where it was moved, so the first record may be older."
+  [ -z "$csha" ] && rowp "  Note:" "flox audit couldn't look up the recipe's history (GitHub API), so this uses the pinned commit's date."
+  case "$same" in
+    true)  row "  Result:" "same hash then and now  $SAME" ;;
+    false) row "  Result:" "recorded ${hex:-$hash}; today's download differs  $DIFF" ;;
+    *)     row "  Result:" "couldn't compare (no download today)" ;;
+  esac
+  end "$status"
 }
 
 # Look at what the project published next to the download, and check it
-# against the recorded source. Sets agree and notes in step7. Returns 1 after
-# reporting a FAIL itself (a signature, checksum or key that doesn't match).
+# against the recorded source. Fills PE_ROWS; sets PE_AGREE when the project's
+# record agrees, PE_FAIL when it disagrees.
 project_evidence() {
   local tmp dir=${url%/*} file=${url##*/} base=${url##*/}
   tmp=$(mktemp -d)
@@ -496,6 +602,8 @@ project_evidence() {
             else r=ERROR; fi ;;
     esac
   }
+  local siglabel="  Signature:"
+  case "$signedwhat" in sums) siglabel="  Signed list:" ;; raw) siglabel="  Signature:" ;; esac
 
   # A signature: check it with your keys first, then with a key found online.
   local how="" from="" strength="" issuer="" wkd=""
@@ -506,8 +614,7 @@ project_evidence() {
       if [[ $r == UNKNOWN* ]]; then
         local nxt="flox audit looked for the key online instead."
         [ "$KEY_FETCH" = 1 ] || nxt="Looking up keys online is turned off, so it can't be checked."
-        info "Note: none of the keys in FLOX_AUDIT_GPG_KEYS made this signature" \
-             "      (it was made by key ${r#UNKNOWN }). $nxt"
+        pep "  Note:" "None of the keys in FLOX_AUDIT_GPG_KEYS made this signature (it was made by key ${r#UNKNOWN }). $nxt"
       fi
     fi
     if [ -z "$how" ] && [[ $r != BAD && $r != NOTLISTED ]] && [ "$KEY_FETCH" = 1 ]; then
@@ -524,44 +631,51 @@ project_evidence() {
   fi
 
   if [[ $r == BAD ]]; then
-    fail "No. The $project project's signature does NOT match this source." \
-         "The file differs from what the project signed. Signature: $signedurl"
-    rm -rf "$tmp"; return 1
+    pe "$siglabel" "$signedurl"
+    pe "  Result:" "the signature does NOT match this $file  $DIFF"
+    PE_FAIL=1; rm -rf "$tmp"; return 0
   fi
   if [[ $r == NOTLISTED ]]; then
-    fail "No. The $project project's signed checksum list doesn't include this source." \
-         "List: $signedurl"
-    rm -rf "$tmp"; return 1
+    pe "$siglabel" "$signedurl"
+    pe "  Result:" "the signed list doesn't include $file with sha256 $sha256  $DIFF"
+    PE_FAIL=1; rm -rf "$tmp"; return 0
   fi
   if [[ $r == GOOD* ]]; then
     local rest=${r#GOOD } pfpr name pin pinned pindate seen
     rest=${rest#* }; pfpr=${rest%% *}; name=${rest#* }
     [ "$name" = "$pfpr" ] && name=""
     pin=$(pin_get "$project"); pinned=${pin%% *}; pindate=${pin#"$pinned"}; pindate=${pindate# }
+    pe "$siglabel" "$signedurl"
+    pe "  Signing key:" "$pfpr${name:+ ($name)}"
     if [ -n "$pinned" ] && [ "$pinned" != "$pfpr" ]; then
-      fail "The $project project's signing key has changed since an earlier audit." \
-           "Earlier: $pinned${pindate:+ (seen $pindate)}" \
-           "Now:     $pfpr (${name:-unknown name})" \
-           "This can be a planned key change or a sign of tampering. Check the project's" \
-           "announcements, then remove the old line from $(known_keys_file) if it's expected." \
-           "Signature: $signedurl"
-      rm -rf "$tmp"; return 1
+      pe "  Earlier key:" "$pinned${pindate:+ (seen $pindate)}"
+      pe "  Result:" "the signing key has changed since an earlier audit  $DIFF"
+      pep "  Note:" "This can be a planned key change or a sign of tampering. Check the project's announcements, then remove the old line from $(known_keys_file) if it's expected."
+      PE_FAIL=1; rm -rf "$tmp"; return 0
     fi
     if [ -n "$pinned" ]; then seen="same key as on ${pindate:-an earlier run}"
     else seen="first time flox audit has seen this key"; pin_save "$project" "$pfpr"; fi
-    local kname=${from%%|*}
-    local rest2=${from#*|}; local kloc=${rest2%%|*}
+    local kname=${from%%|*} rest2=${from#*|} kloc
+    kloc=${rest2%%|*}
     case "$how:$strength" in
-      yours:*)          agree="The $project project's signature matches (key you supplied; $seen)." ;;
-      found:separate)   agree="The $project project's signature matches (key from $kname, kept separately from the downloads; $seen)." ;;
-      found:sameserver) agree="The $project project's signature matches (key from $kname; $seen)." ;;
-      found:samerepo)   agree="The $project project's signature matches (key from the project's GitHub repository; $seen)." ;;
-      *) if [ -n "$wkd" ]; then
-           agree="The $project project's signature matches (key the signer also publishes on $wkd; $seen)."
-         else
-           notes+=("The $project project also signed it, but its key was only found in a public key directory, so the signature can't confirm who signed it.")
-         fi ;;
+      yours:*)          pep "  Key from:" "FLOX_AUDIT_GPG_KEYS (a key you supplied)" ;;
+      found:separate)   pep "  Key from:" "$kname ($kloc), kept apart from the download server" ;;
+      found:sameserver) pep "  Key from:" "$kname ($kloc), on the same server as the download" ;;
+      found:samerepo)   pep "  Key from:" "$kloc, the same site as the download" ;;
+      *) if [ -n "$wkd" ]; then pep "  Key from:" "$kname, and the signer also publishes it on $wkd"
+         else pep "  Key from:" "only a public key directory ($kname), where anyone can upload a key under any name"; fi ;;
     esac
+    pe "  Key history:" "$seen"
+    case "$signedwhat" in
+      file) pe "  Result:" "signature valid for $file  $SAME" ;;
+      sums) pe "  Result:" "lists $file with sha256 $sha256  $SAME" "signature valid" ;;
+      raw)  pe "  Result:" "signature valid for the unpacked $base  $SAME" ;;
+    esac
+    if [ "$how" = found ] && [ "$strength" = directory ] && [ -z "$wkd" ]; then
+      pep "  Note:" "The signature is valid, but this key can't confirm who made it, so it isn't counted as an independent record."
+    else
+      PE_AGREE=1
+    fi
   elif [ -n "$signedwhat" ]; then
     local why="its key wasn't found online"
     [ "$KEY_FETCH" = 1 ] || why="looking up keys online is turned off (--no-key-fetch)"
@@ -569,26 +683,32 @@ project_evidence() {
       why="the signature names only a short key ID, which isn't safe to look up"
     fi
     command -v gpg >/dev/null || why="gpg isn't installed"
-    notes+=("The $project project also signed it, but flox audit couldn't check the signature: $why.")
+    pe "$siglabel" "$signedurl"
+    pep "  Note:" "flox audit couldn't check this signature: $why."
   fi
 
   # A checksum file next to the download.
-  if [ -z "$agree" ] && [ -n "$sums" ]; then
+  if [ "$PE_AGREE" = 0 ] && [ -n "$sums" ]; then
+    pe "  Checksums:" "$sumsurl"
     if grep -qi -e "$sha256" -e "$sha512" "$sums"; then
-      agree="The checksum the $project project posted next to the download matches."
+      pe "  Result:" "lists $file with sha256 $sha256  $SAME"
+      pep "  Note:" "A checksum posted on the same site as the download, not a signature."
+      PE_AGREE=1
     elif grep -q -- "$file" "$sums"; then
-      fail "No. The checksum the $project project posted does NOT match this source." \
-           "Checksum for $file: $sumsurl"
-      rm -rf "$tmp"; return 1
+      local listed
+      listed=$(grep -- "$file" "$sums" | grep -oiE '[0-9a-f]{64,128}' | head -1)
+      pe "  Result:" "lists $file with ${listed:-a different checksum}  $DIFF" "this file has sha256 $sha256"
+      PE_FAIL=1
     else
-      notes+=("The $project project's checksum file doesn't list this file.")
+      pep "  Note:" "The checksum file doesn't list $file."
     fi
   fi
-  [ -z "$agree" ] && [ -z "$signedwhat" ] && [ -z "$sums" ] \
-    && notes+=("The $project project publishes no signature or checksum to compare with.")
+  [ "$PE_AGREE" = 0 ] && [ "$PE_FAIL" = 0 ] && [ -z "$signedwhat" ] && [ -z "$sums" ] \
+    && pep "  Note:" "The $project project publishes no signature or checksum next to this download."
   rm -rf "$tmp"; return 0
 }
 
+# ---------- main ----------
 main() {
   local DIR="." REMOTE="" QUICK=0 PKG=""
   KEY_FETCH=1
@@ -607,7 +727,7 @@ main() {
   [ -n "$PKG" ] || { usage >&2; exit 2; }
 
   local tool
-  for tool in nix jq curl; do
+  for tool in nix nix-store jq curl; do
     command -v "$tool" >/dev/null || { echo "flox audit: '$tool' not found on PATH" >&2; exit 2; }
   done
   # Nix comes from the host so it matches the local Nix daemon. 'nix hash convert' needs 2.19+.
@@ -653,7 +773,7 @@ main() {
   local SYSTEM ENTRY
   SYSTEM=$(nixx eval --impure --raw --expr builtins.currentSystem)
   ENTRY=$(jq -c --arg p "$PKG" --arg s "$SYSTEM" \
-    '.packages[] | select(.install_id==$p and .system==$s)' "$LOCK")
+    '[.packages[] | select(.install_id==$p and .system==$s)][0] // empty' "$LOCK")
   [ -n "$ENTRY" ] || { echo "flox audit: '$PKG' is not installed for $SYSTEM in $LOCK" >&2; exit 2; }
 
   field() { jq -r "$1 // empty" <<<"$ENTRY"; }
@@ -661,156 +781,378 @@ main() {
   URL=$(field .locked_url); REV=$(field .rev); ATTR=$(field .attr_path); DRV=$(field .derivation)
   PNAME=$(field .pname); PVER=$(field .version); REVDATE=$(field .rev_date); REVDATE=${REVDATE%%T*}
   OUTNAME=$(jq -r '(.outputs_to_install // ["out"])[0]' <<<"$ENTRY")
+  [[ $OUTNAME =~ ^[A-Za-z0-9_-]+$ ]] || { echo "flox audit: unexpected output name '$OUTNAME' in $LOCK" >&2; exit 2; }
   OUT=$(jq -r --arg o "$OUTNAME" '.outputs[$o]' <<<"$ENTRY")
   HASHPART=$(basename "$OUT" | cut -d- -f1)
   REPO=$(sed -E 's#^https://github.com/([^?]+).*#\1#' <<<"$URL")
   case "$REPO" in */nixpkgs) KIND=nixpkgs ;; *) KIND=published ;; esac
   [ -n "$PNAME" ] || PNAME=$PKG
 
-  echo "flox audit: $PNAME $PVER ($SYSTEM)"
-  echo "Lockfile: $LOCK"
+  echo "${C_B}$PNAME $PVER${C_OFF}  ($SYSTEM)"
+  echo "Tracing $PNAME from the name in your environment back to its source code."
+  echo "Each step checks the values from the step before it."
 
-  step 1 "What did Flox record for this package?"
+  # ---- 1. name -> version
+  begin 1 "Name $ARROW version"
+  say "\"$PKG\" in your environment is locked to one exact version."
+  row "Lockfile:" "$LOCK"
+  row "Package:" "$PNAME ${PVER:-(no version recorded)}"
   if [ "$KIND" = nixpkgs ]; then
-    info "When $PNAME was added to this environment, Flox recorded exactly which build to use:" \
-         "  Recipe: $PNAME from nixpkgs (the Nix package collection), commit ${REV:0:12} from $REVDATE" \
-         "  Build:  $OUT"
+    row "Recipe from:" "nixpkgs (the Nix package collection), github.com/$REPO"
+    row "nixpkgs:" "$REV${REVDATE:+ (committed $REVDATE)}" "https://github.com/$REPO/commit/$REV"
   else
-    info "When $PNAME was added to this environment, Flox recorded exactly which build to use:" \
-         "  Published from: https://github.com/$REPO, commit ${REV:0:12} from $REVDATE" \
-         "  Build:          $OUT"
+    row "Published from:" "https://github.com/$REPO"
+    row "Commit:" "$REV${REVDATE:+ ($REVDATE)}" "https://github.com/$REPO/commit/$REV"
   fi
-  info "The rest of this report checks that record link by link."
+  end pass
 
-  step 2 "Who built and signed it?"
-  local SERVED_BY="" c NI DERIVER SIGNERS s
+  # ---- 2. version -> build
+  # The first public cache that has this build, and its signed record.
+  local CACHE="" NI="" c n
   for c in "${CACHES[@]}"; do
-    NI=$(curl -sf "$c/$HASHPART.narinfo" || true)
-    [ -n "$NI" ] || continue
-    DERIVER=$(sed -n 's/^Deriver: //p' <<<"$NI")
-    SIGNERS=""
-    for s in $(sed -n 's/^Sig: //p' <<<"$NI" | cut -d: -f1); do
-      SIGNERS="${SIGNERS:+$SIGNERS, }$(signer_name "$s")"
-    done
-    info "${c#https://} has this exact build, signed by $SIGNERS."
-    if [ -n "$DRV" ] && [ "$DERIVER" != "$(basename "$DRV")" ]; then
-      info "  It was first built from a slightly different recipe that gives the identical" \
-           "  result (for example, the recipe lists different download mirrors). Step 5" \
-           "  confirms your recipe produces this same build."
-    fi
-    [ -n "$SERVED_BY" ] || SERVED_BY="$c"
+    n=$(curl -sf --max-time 20 "$c/$HASHPART.narinfo" || true)
+    [ -n "$n" ] && { CACHE=$c; NI=$n; break; }
   done
-  [ -n "$SERVED_BY" ] || info "The public caches don't have this build. That's expected for packages" \
-                              "published to a Flox catalog; they're served from the catalog's own store."
-  local INSTALLED=false LOCAL_SIGS=""
-  if nixx path-info "$OUT" >/dev/null 2>&1; then
+  local CACHE_HASH DERIVER
+  CACHE_HASH=$(sed -n 's/^NarHash: //p' <<<"$NI")
+  DERIVER=$(sed -n 's/^Deriver: //p' <<<"$NI")
+
+  local INSTALLED=false LOCAL_HASH="" VERIFY_ERR="" VERIFY_OK=false
+  if [ -e "$OUT" ] && LOCAL_HASH=$(nix-store -q --hash "$OUT" 2>/dev/null); then
     INSTALLED=true
-    LOCAL_SIGS=$(nixx path-info --sigs "$OUT" | awk '{for (i = 2; i <= NF; i++) print $i}' \
+    if VERIFY_ERR=$(nixx store verify --no-trust "$OUT" 2>&1); then VERIFY_OK=true; fi
+  fi
+
+  begin 2 "Version $ARROW build"
+  local s2=pass got="" local_row=""
+  if [ "$INSTALLED" != true ]; then
+    say "That version is one specific build. It isn't on this machine."
+    local_row="not installed, nothing to re-hash"
+  elif [ "$VERIFY_OK" != true ]; then
+    s2=fail
+    got=$(grep -oE "got '[^']+'" <<<"$VERIFY_ERR" | head -1 | tr -d "'" | sed 's/^got //')
+    say "The copy on this machine has been changed. Don't use it."
+    local_row="re-hashed all files: ${got:-files differ}  $DIFF"
+  elif [ -n "$CACHE_HASH" ] && [ "$(to_sri "$LOCAL_HASH")" != "$(to_sri "$CACHE_HASH")" ]; then
+    s2=fail
+    say "The copy on this machine isn't the build ${CACHE#https://} signed. It may have been built on this machine instead."
+    local_row="re-hashed all files: $LOCAL_HASH  $DIFF"
+  else
+    say "That version is one specific build, and the copy here is unchanged."
+    local_row="re-hashed all files: $LOCAL_HASH  $SAME"
+  fi
+  row "Build:" "$OUT"
+  [ -n "$DRV" ] && row "Recipe:" "$DRV"
+  if [ -n "$CACHE_HASH" ]; then
+    row "Content hash:" "$CACHE_HASH" "(from ${CACHE#https://}'s signed record, step 3)"
+  elif [ "$INSTALLED" = true ]; then
+    row "Content hash:" "$LOCAL_HASH" "(recorded on this machine; no public cache has this build)"
+  fi
+  row "This machine:" "$local_row"
+  end "$s2"
+
+  # ---- 3. build -> signature
+  key_for() { local k; for k in $TRUSTED_KEYS; do [ "${k%%:*}" = "$1" ] && { echo "$k"; return 0; }; done; return 1; }
+  key_note() {
+    case "$1" in
+      cache.nixos.org-1)   echo "(Nix's built-in default key for cache.nixos.org)" ;;
+      flox-cache-public-1) echo "(Flox's public cache key)" ;;
+      *)                   echo "(from FLOX_AUDIT_EXTRA_KEYS)" ;;
+    esac
+  }
+  begin 3 "Build $ARROW signature"
+  local s3=pass CACHE_OK=false LOCAL_OK=false LOCAL_SIGNERS="" s k
+  if [ -n "$CACHE" ] && nixx store verify --store "$CACHE" --trusted-public-keys "$TRUSTED_KEYS" \
+       --sigs-needed 1 --no-contents "$OUT" >/dev/null 2>&1; then CACHE_OK=true; fi
+  if [ "$INSTALLED" = true ]; then
+    LOCAL_SIGNERS=$(nixx path-info --sigs "$OUT" 2>/dev/null | awk '{for (i = 2; i <= NF; i++) print $i}' \
       | cut -d: -f1 | sort -u | paste -sd, - | sed 's/,/, /g')
-    info "The copy on this machine is signed by: ${LOCAL_SIGS:-nobody}."
-  else
-    info "This build isn't on this machine yet."
+    nixx store verify --trusted-public-keys "$TRUSTED_KEYS" --sigs-needed 1 --no-contents "$OUT" >/dev/null 2>&1 \
+      && LOCAL_OK=true
   fi
-
-  step 3 "Are those signatures genuine?"
-  info "Checked against these public keys only: cache.nixos.org-1, flox-cache-public-1${FLOX_AUDIT_EXTRA_KEYS:+, plus FLOX_AUDIT_EXTRA_KEYS}."
-  if [ -n "$SERVED_BY" ]; then
-    if nixx store verify --store "$SERVED_BY" --trusted-public-keys "$TRUSTED_KEYS" \
-         --sigs-needed 1 --no-contents "$OUT" >/dev/null 2>&1; then
-      pass "The signature on ${SERVED_BY#https://} is valid for this exact build."
+  if [ -n "$CACHE" ]; then
+    local SIGNERS
+    SIGNERS=$(sed -n 's/^Sig: //p' <<<"$NI" | cut -d: -f1)
+    if [ "$CACHE_OK" = true ]; then
+      say "The build's record is signed by $(signer_name "$(head -1 <<<"$SIGNERS")"), and the signature is valid."
     else
-      fail "${SERVED_BY#https://} has no valid signature for this build from a trusted key."
+      s3=fail
+      say "${CACHE#https://} has no valid signature for this build from a trusted key."
     fi
+    row "Cache record:" "$CACHE/$HASHPART.narinfo"
+    row "Signed by:" $SIGNERS
+    for s in $SIGNERS; do
+      k=$(key_for "$s") && row "Public key:" "$k" "$(key_note "$s")"
+    done
+    [ "$CACHE_OK" = true ] && row "Result:" "signature valid  $OK"
+    row "Covers:" "the build path, content hash and dependencies"
+    if [ -n "$DRV" ] && [ -n "$DERIVER" ] && [ "$DERIVER" != "$(basename "$DRV")" ]; then
+      rowp "Note:" "The cache built it from recipe $DERIVER. Different recipes can give the same build when they differ only in how the source is fetched (such as the list of mirrors). Step 5 checks that yours gives this build."
+    fi
+  elif [ "$LOCAL_OK" = true ]; then
+    say "The copy on this machine is signed by $LOCAL_SIGNERS, and the signature is valid."
+  else
+    s3=cant
+    say "No trusted signature was found for this build."
+    row "Trusted keys:" $TRUSTED_KEYS
+    rowp "Note:" "To trust another signer, such as your own catalog's key, add it to FLOX_AUDIT_EXTRA_KEYS."
   fi
   if [ "$INSTALLED" = true ]; then
-    if nixx store verify --trusted-public-keys "$TRUSTED_KEYS" \
-         --sigs-needed 1 --no-contents "$OUT" >/dev/null 2>&1; then
-      pass "The copy on this machine carries a valid signature from a trusted key."
+    if [ "$LOCAL_OK" = true ]; then
+      row "Your copy:" "signed by ${LOCAL_SIGNERS}, signature valid  $OK"
+    elif [ -n "$LOCAL_SIGNERS" ]; then
+      rowp "Your copy:" "signed by $LOCAL_SIGNERS, not a key above. Step 2 re-hashed it instead."
     else
-      info "Note: the copy on this machine came from a mirror that signs with its own key," \
-           "which isn't on the list above. Step 4 checks its contents directly instead."
+      rowp "Your copy:" "not signed (built or copied on this machine). Step 2 re-hashed it instead."
     fi
   fi
+  end "$s3"
 
-  step 4 "Has the copy on this machine been changed?"
-  if [ "$INSTALLED" = true ]; then
-    if nixx store verify "$OUT" >/dev/null 2>&1; then
-      pass "No. Every file matches the fingerprint that was signed."
-    else
-      fail "Yes. Some files don't match what was signed." "Don't use this copy."
-    fi
-  else
-    cant "This build isn't on this machine, so there's no copy to check."
-  fi
-
+  # ---- 4-7
   if [ "$QUICK" = 1 ]; then
-    echo; echo "5-7. Skipped (--quick). These download the recipe and the source code."
+    echo; echo " 4-7 $M_NA Skipped (--quick). These read the recipe and download the source."
   elif [ "$KIND" = nixpkgs ]; then
-    local REF="github:$REPO/$REV" EVAL_DRV EVAL_OUT
-    step 5 "Does the recorded recipe really produce this build?"
-    info "Re-reading the recipe from nixpkgs commit ${REV:0:12} (this doesn't rebuild the program)."
-    EVAL_DRV=$(nixx eval --raw "$REF#$ATTR.drvPath")
-    EVAL_OUT=$(nixx eval --raw "$REF#$ATTR.$OUTNAME.outPath")
-    if [ "$EVAL_OUT" = "$OUT" ]; then
-      pass "Yes. Following the recorded recipe gives exactly this build, so the signed" \
-           "program and the recipe Flox recorded belong together."
-    else
-      fail "No. The recorded recipe gives a different build." "$EVAL_OUT"
-    fi
-    [ "$EVAL_DRV" = "$DRV" ] || info "Note: the recipe file differs from the lockfile's ($EVAL_DRV)."
-
-    step 6 "Is the source code the same as when the recipe was written?"
-    local SRC SRC_URLS SRC_HASH SRC_MODE SRC_FORGE SRC_PATH
-    SRC=$(nixx eval --json "$REF#$ATTR.src" --apply \
-      's: { urls = s.urls or [ s.url or "" ]; hash = s.outputHash; mode = s.outputHashMode or "flat"; forge = (s ? rev) || (s ? gitRepoUrl); }' 2>/dev/null || true)
-    if [ -z "$SRC" ]; then
-      cant "The recipe doesn't download a single source." "There's nothing to re-download."
-      step 7 "Do independent records agree on this source?"
-      cant "There's no single downloaded source to compare with the project's releases."
-    else
-      SRC_URLS=$(jq -r '.urls | join(",")' <<<"$SRC")
-      SRC_HASH=$(jq -r .hash <<<"$SRC"); SRC_MODE=$(jq -r .mode <<<"$SRC"); SRC_FORGE=$(jq -r .forge <<<"$SRC")
-      info "The recipe downloads ${SRC_URLS%%,*}" \
-           "and expects this fingerprint: $SRC_HASH"
-      nixx build --no-link "$REF#$ATTR.src" >/dev/null 2>&1 || true
-      local SAME=false
-      if nixx build --no-link --rebuild "$REF#$ATTR.src" >/dev/null 2>&1; then
-        SAME=true
-        pass "Yes. We downloaded it again just now and it matches the fingerprint exactly."
-      else
-        fail "No. Today's download doesn't match the fingerprint in the recipe." \
-             "The file on the server has changed since the recipe was written."
-      fi
-      SRC_PATH=$(nixx eval --raw "$REF#$ATTR.src.outPath" 2>/dev/null || true)
-      local RECIPE
-      RECIPE=$(nixx eval --raw "$REF#$ATTR.meta.position" 2>/dev/null || true)
-      RECIPE=${RECIPE%:*}; case "$RECIPE" in /nix/store/*-source/*) RECIPE=${RECIPE#/nix/store/*-source/} ;; *) RECIPE="" ;; esac
-      step7 "$PNAME" "$SRC_URLS" "$SRC_PATH" "$SRC_FORGE" "$SRC_MODE" "$SRC_HASH" "$REPO" "$REV" "$REVDATE" "$RECIPE" "$SAME"
-    fi
+    audit_nixpkgs
   else
-    step 5 "Can we find the code it was built from?"
-    info "The publisher built this package from https://github.com/$REPO, commit ${REV:0:12}."
-    if command -v git >/dev/null; then
-      local TMP; TMP=$(mktemp -d)
-      # Never prompt. Saved git credentials still work, so private repos you can read are checked too.
-      if git -C "$TMP" init -q && GIT_TERMINAL_PROMPT=0 \
-           git -C "$TMP" fetch -q --depth 1 "https://github.com/$REPO" "$REV" </dev/null 2>/dev/null; then
-        pass "That commit exists in the publisher's repository."
-      else
-        notchk "Couldn't fetch that commit." "The repository may be private, or not on GitHub."
-      fi
-      rm -rf "$TMP"
-    fi
-    echo; echo "6-7. Don't apply."
-    info "The publisher built this package on their own machine or CI, not from a public recipe." \
-         "To check it end to end, rebuild it from that commit and compare the build."
+    audit_published
   fi
 
+  # ---- summary
   echo
-  echo "Summary: $PNAME $PVER"
-  echo "   $PASSED passed, $FAILED failed, $NOTCHK not checked, $CANT can't check"
-  local l; for l in ${SUMMARY[@]+"${SUMMARY[@]}"}; do echo "   $l"; done
+  local total=$((PASSED + FAILED + CANT))
+  if [ -n "$FIRST_FAIL" ]; then
+    echo "${C_BAD}Result: chain broken at step $FIRST_FAIL.${C_OFF}"
+    [ "$FAILED" -gt 1 ] && echo "        Steps that failed: $FAIL_LIST."
+  elif [ "$CANT" -gt 0 ]; then
+    echo "${C_WARN}Result: $PASSED of $total links check out; couldn't check step(s) $NOT_CHECKED.${C_OFF}"
+  else
+    local extra=""
+    [ "$NA" -gt 0 ] && extra=", $NA don't apply"
+    [ "$QUICK" = 1 ] && extra=" (steps 4-7 skipped)"
+    echo "${C_OK}Result: all $PASSED links check out$extra.${C_OFF}"
+  fi
+  if [ "$KIND" = nixpkgs ]; then
+    echo "Not covered: this doesn't rebuild $PNAME or review its code."
+  else
+    echo "To check it end to end, rebuild from that commit and compare the build path."
+  fi
   [ "$FAILED" = 0 ]
+}
+
+# Steps 4-7 for a package from nixpkgs. Reads the recipe once, at the pinned
+# commit, and uses it for steps 4 to 6.
+audit_nixpkgs() {
+  local REF="github:$REPO/$REV" EVAL EVAL_ERR
+  EVAL_ERR=$(mktemp)
+  local APPLY='p: let
+      t = x: let r = builtins.tryEval (builtins.deepSeq x x); in if r.success then r.value else null;
+      s = p.src or null;
+    in {
+      drv = t p.drvPath;
+      out = t (builtins.getAttr "'"$OUTNAME"'" p).outPath;
+      pos = t (p.meta.position or null);
+      src = if builtins.isAttrs s then {
+        urls = t (s.urls or [ (s.url or "") ]);
+        hash = t (s.outputHash or null);
+        algo = t (s.outputHashAlgo or null);
+        mode = t (s.outputHashMode or "flat");
+        rev = t (s.rev or null);
+        tag = t (s.tag or null);
+        owner = t (s.owner or null);
+        repo = t (s.repo or null);
+        git = t (s.gitRepoUrl or null);
+        path = t s.outPath;
+      } else null;
+    }'
+  EVAL=$(nixx eval --json "$REF#$ATTR" --apply "$APPLY" 2>"$EVAL_ERR" || true)
+  if [ -z "$EVAL" ]; then
+    local why; why=$(grep -m1 -E 'error' "$EVAL_ERR" | sed 's/^ *//' | cut -c1-140)
+    rm -f "$EVAL_ERR"
+    begin 4 "Build $ARROW upstream source"
+    say "Couldn't read the recipe from nixpkgs commit $REV."
+    [ -n "$why" ] && rowp "Error:" "$why"
+    end cant
+    local n t
+    for n in 5 6 7; do
+      case $n in 5) t="Recipe re-checked" ;; 6) t="Source re-downloaded" ;; 7) t="Independent records agree" ;; esac
+      begin "$n" "$t"; say "Needs the recipe from step 4."; end cant
+    done
+    return 0
+  fi
+  rm -f "$EVAL_ERR"
+  ev() { jq -r "$1 // empty" <<<"$EVAL"; }
+  local EVAL_DRV EVAL_OUT POS RECIPE LINE
+  EVAL_DRV=$(ev .drv); EVAL_OUT=$(ev .out); POS=$(ev .pos)
+  RECIPE=${POS%:*}; LINE=${POS##*:}
+  case "$RECIPE" in /nix/store/*-source/*) RECIPE=${RECIPE#/nix/store/*-source/} ;; *) RECIPE=""; LINE="" ;; esac
+  local S5=fail
+  [ -n "$EVAL_OUT" ] && [ "$EVAL_OUT" = "$OUT" ] && S5=pass
+
+  # Source facts.
+  local HAS_SRC=false SRC_URLS="" SRC_URL="" SRC_HASH="" SRC_ALGO="" SRC_MODE="" SRC_PATH="" SRC_HEX="" SRC_FORGE=false NURLS=0
+  local s_rev s_tag s_owner s_repo s_git
+  if [ "$(jq -r '.src | type' <<<"$EVAL")" = object ] && [ -n "$(ev .src.hash)" ]; then
+    HAS_SRC=true
+    SRC_URLS=$(jq -r '(.src.urls // []) | map(select(. != "")) | join(",")' <<<"$EVAL")
+    NURLS=$(jq -r '(.src.urls // []) | map(select(. != "")) | length' <<<"$EVAL")
+    SRC_URL=$(resolve_url "${SRC_URLS%%,*}")
+    SRC_HASH=$(ev .src.hash); SRC_ALGO=$(ev .src.algo); SRC_MODE=$(ev .src.mode); SRC_PATH=$(ev .src.path)
+    case "$SRC_HASH" in *-*) SRC_ALGO=${SRC_HASH%%-*} ;; esac
+    SRC_ALGO=${SRC_ALGO:-sha256}
+    [ "$SRC_MODE" = recursive ] || SRC_MODE=flat
+    s_rev=$(ev .src.rev); s_tag=$(ev .src.tag); s_owner=$(ev .src.owner); s_repo=$(ev .src.repo); s_git=$(ev .src.git)
+    { [ -n "$s_rev" ] || [ -n "$s_git" ]; } && SRC_FORGE=true
+    SRC_HEX=$(to_hex "$SRC_HASH" "$SRC_ALGO" || true)
+    upstream_of "$SRC_URL" "$s_owner" "$s_repo" "$s_rev" "$s_tag" "$s_git"
+  fi
+
+  # ---- 4. build -> upstream source
+  begin 4 "Build $ARROW upstream source"
+  local s4=pass
+  if [ "$HAS_SRC" != true ]; then
+    s4=cant
+    say "The recipe doesn't download a single source, so there's no one upstream file to name."
+  else
+    local host=${SRC_URL#*://}; host=${host%%/*}
+    if [ -n "$UP_REPO" ]; then say "The recipe for this build uses source from github.com/$UP_REPO."
+    else say "The recipe for this build downloads its source from $host."; fi
+  fi
+  if [ -n "$RECIPE" ]; then
+    row "Recipe file:" "$RECIPE" "https://github.com/$REPO/blob/$REV/$RECIPE${LINE:+#L$LINE}"
+  fi
+  if [ "$HAS_SRC" = true ]; then
+    row "Source:" "$SRC_URL"
+    [ "$NURLS" -gt 1 ] && row "" "(and $((NURLS - 1)) other mirror(s) of the same file)"
+    if [ "$SRC_MODE" = flat ]; then
+      row "Source $SRC_ALGO:" "${SRC_HEX:-$SRC_HASH}"
+      [ -n "$SRC_HEX" ] && row "" "(written in the recipe as $SRC_HASH)"
+    else
+      row "Source hash:" "$SRC_HASH" "(a hash of the unpacked files, not of a download)"
+    fi
+    if [ -n "$UP_REPO" ]; then
+      row "Upstream repo:" "https://github.com/$UP_REPO"
+      local UP_COMMIT=""
+      if [[ $UP_REF =~ ^[0-9a-f]{40}$ ]]; then
+        UP_COMMIT=$UP_REF
+        row "Commit:" "$UP_COMMIT" "https://github.com/$UP_REPO/commit/$UP_COMMIT"
+      elif [ -n "$UP_REF" ]; then
+        row "Release tag:" "$UP_REF" "https://github.com/$UP_REPO/tree/$UP_REF"
+        UP_COMMIT=$(tag_commit "$UP_REPO" "$UP_REF" || true)
+        if [ -n "$UP_COMMIT" ]; then
+          row "Tag commit:" "$UP_COMMIT" "https://github.com/$UP_REPO/commit/$UP_COMMIT"
+        else
+          rowp "Tag commit:" "couldn't look it up (GitHub API unavailable or rate-limited)"
+        fi
+      fi
+    else
+      rowp "Upstream:" "a release file from $host; no commit is published with it"
+    fi
+    if [ "$S5" = pass ]; then
+      rowp "Why it holds:" "The build path is computed from the recipe, and the recipe names this exact source and hash (confirmed in step 5)."
+    else
+      s4=cant
+      rowp "Unconfirmed:" "step 5 found this recipe gives a different build, so this may not be the source of the signed build."
+    fi
+  fi
+  end "$s4"
+
+  # ---- 5. recipe re-checked
+  begin 5 "Recipe re-checked"
+  if [ "$S5" = pass ]; then
+    say "Re-reading the recipe from nixpkgs gives the same build. This doesn't rebuild $PNAME; it works out what the recipe would build."
+  else
+    say "Re-reading the recipe from nixpkgs gives a DIFFERENT build than the one recorded."
+  fi
+  row "Re-read:" "$ATTR at github.com/$REPO commit $REV"
+  if [ -n "$DRV" ]; then
+    if [ "$EVAL_DRV" = "$DRV" ]; then row "Recipe:" "$EVAL_DRV  $SAME (step 2)"
+    else row "Recipe:" "${EVAL_DRV:-(none)}  $DIFF (step 2)"; fi
+  fi
+  if [ "$S5" = pass ]; then row "Build:" "$EVAL_OUT  $SAME (step 2)"
+  else row "Build:" "${EVAL_OUT:-(none)}  $DIFF (step 2)"; fi
+  [ -n "$DRV" ] && [ "$EVAL_DRV" != "$DRV" ] && [ "$S5" = pass ] \
+    && rowp "Note:" "The recipe differs from the lockfile's but gives the same build, which is what matters."
+  end "$S5"
+
+  # ---- 6. source re-downloaded
+  begin 6 "Source re-downloaded"
+  local SAME_SRC=unknown
+  if [ "$HAS_SRC" != true ]; then
+    say "There's no single source to download again."
+    end cant
+    begin 7 "Independent records agree"; say "There's no single downloaded source to compare."; end cant
+    return 0
+  fi
+  local out got="" got_disp="" exp_disp
+  nixx build --no-link "$REF#$ATTR.src" >/dev/null 2>&1 || true
+  if out=$(nixx build --no-link --rebuild "$REF#$ATTR.src" 2>&1); then
+    # Hash what's on disk ourselves rather than trust the exit code alone.
+    if [ "$SRC_MODE" = flat ] && [ -f "$SRC_PATH" ]; then
+      got=$("${SRC_ALGO}sum" "$SRC_PATH" 2>/dev/null | cut -d' ' -f1 || true)
+    else
+      got=$(nixx hash path --algo "$SRC_ALGO" "$SRC_PATH" 2>/dev/null \
+            || nixx hash path --type "$SRC_ALGO" "$SRC_PATH" 2>/dev/null || true)
+    fi
+  elif grep -q 'hash mismatch' <<<"$out"; then
+    got=$(grep -oE 'got: +[^ ]+' <<<"$out" | head -1 | awk '{print $2}')
+    [ "$SRC_MODE" = flat ] && got=$(to_hex "$got" "$SRC_ALGO" || echo "$got")
+    SAME_SRC=false
+  fi
+  if [ "$SRC_MODE" = flat ]; then exp_disp=${SRC_HEX:-$SRC_HASH}; else exp_disp=$(to_sri "$SRC_HASH" "$SRC_ALGO" || echo "$SRC_HASH"); fi
+  got_disp=$got
+  if [ -n "$got" ] && [ "$SAME_SRC" = unknown ]; then
+    if [ "$got" = "$exp_disp" ]; then SAME_SRC=true; else SAME_SRC=false; fi
+  fi
+  case "$SAME_SRC" in
+    true)  say "Downloading the source again today gives the exact same $([ "$SRC_MODE" = flat ] && echo file || echo files)." ;;
+    false) say "Today's download does NOT match the recipe. The file on the server has changed since the recipe was written." ;;
+    *)     say "Couldn't download the source again just now."
+           local why; why=$(grep -m1 -iE 'error|unable|failed' <<<"$out" | sed 's/^ *//' | cut -c1-140)
+           [ -n "$why" ] && rowp "Error:" "$why" ;;
+  esac
+  row "Downloaded:" "$SRC_URL"
+  row "Expected:" "$SRC_ALGO $exp_disp  (step 4)"
+  case "$SAME_SRC" in
+    true)  row "Got:" "$SRC_ALGO $got_disp  $SAME"; end pass ;;
+    false) row "Got:" "$SRC_ALGO ${got_disp:-(unknown)}  $DIFF"; end fail ;;
+    *)     end cant ;;
+  esac
+
+  # ---- 7. independent records
+  step7 "$PNAME" "$SRC_URLS" "$SRC_PATH" "$SRC_FORGE" "$SRC_MODE" "$SRC_HASH" "$REPO" "$REV" "$REVDATE" "$RECIPE" "$SAME_SRC" "$SRC_HEX"
+}
+
+# Steps 4-7 for a package published to a Flox catalog.
+audit_published() {
+  begin 4 "Build $ARROW upstream source"
+  say "The publisher recorded the repository and commit this build came from."
+  row "Published from:" "https://github.com/$REPO"
+  row "Commit:" "$REV" "https://github.com/$REPO/commit/$REV"
+  end pass
+
+  begin 5 "Recipe re-checked"
+  if command -v git >/dev/null; then
+    local TMP; TMP=$(mktemp -d)
+    # Never prompt. Saved git credentials still work, so private repos you can read are checked too.
+    if git -C "$TMP" init -q && GIT_TERMINAL_PROMPT=0 \
+         git -C "$TMP" fetch -q --depth 1 "https://github.com/$REPO" "$REV" </dev/null 2>/dev/null; then
+      say "That commit exists in the publisher's repository."
+      row "Fetched:" "$REV  $OK"
+      rm -rf "$TMP"; end pass
+    else
+      say "Couldn't fetch that commit. The repository may be private, or not on GitHub."
+      rm -rf "$TMP"; end cant
+    fi
+  else
+    say "git isn't installed, so the commit couldn't be fetched."; end cant
+  fi
+
+  begin 6 "Source re-downloaded"
+  say "Doesn't apply: built on the publisher's machine or CI, not from a public recipe."
+  end na
+  begin 7 "Independent records agree"
+  say "Doesn't apply: there's no public recipe to compare with."
+  end na
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
