@@ -3,7 +3,7 @@
 # Copyright (c) 2026 James Bayer. MIT License; see LICENSE.
 set -euo pipefail
 
-VERSION="0.7.0"
+VERSION="0.7.1"
 
 usage() {
   cat <<'EOF'
@@ -435,6 +435,26 @@ hash_line() {
     done < <(grep -nF -- "$f" "$file" 2>/dev/null | cut -d: -f1)
   done
   echo "$best"
+}
+
+# The nixpkgs file that writes the source hash, when it isn't the file that
+# defines src. Looks in that file's directory first, including data files the
+# recipe reads (claude-code/manifest.zst.json, say), then the whole tree.
+# Files that define a src of their own are other recipes using the same source
+# (postgresql/libpq.nix, say), so they're skipped. Answers only if exactly one
+# file is left.
+hash_file() {
+  local near=$1 root dir f found; shift
+  root=${near%%-source/*}-source; dir=$(dirname "$near")
+  for f in "$@"; do
+    [ -n "$f" ] || continue
+    found=$(grep -lF -- "$f" "$dir"/*.nix "$dir"/*.json "$dir"/*.toml 2>/dev/null | own_src_free || true)
+    [ -n "$found" ] || found=$(grep -rlF --include='*.nix' -- "$f" "$root" 2>/dev/null | own_src_free || true)
+    if [ -n "$found" ] && [ "$(wc -l <<<"$found")" -eq 1 ]; then echo "$found"; return; fi
+  done
+}
+own_src_free() {
+  local f; while IFS= read -r f; do grep -qE '^[[:space:]]*src[[:space:]]*=' "$f" || echo "$f"; done
 }
 
 # The manifest lines that install <id>, as "<line number>:<text>": keys like
@@ -1161,7 +1181,7 @@ audit_nixpkgs() {
 
   # Point the recipe link at the lines that set the version, the source and
   # its hash, when Nix knows where src is defined. Otherwise use meta.position.
-  local SPOS_FILE SPOS_LINE VPOS_FILE VPOS_LINE L_FROM="" L_TO="" L_WHAT=""
+  local SPOS_FILE SPOS_LINE VPOS_FILE VPOS_LINE L_FROM="" L_TO="" L_WHAT="" BUILDER="" B_FROM="" B_TO=""
   SPOS_FILE=$(ev .srcpos.file); SPOS_LINE=$(ev .srcpos.line)
   VPOS_FILE=$(ev .verpos.file); VPOS_LINE=$(ev .verpos.line)
   case "$SPOS_FILE" in /nix/store/*-source/*) ;; *) SPOS_FILE="" ;; esac
@@ -1172,15 +1192,41 @@ audit_nixpkgs() {
        && [ $((SPOS_LINE - VPOS_LINE)) -le 10 ]; then
       L_FROM=$VPOS_LINE; L_WHAT="version, source"
     fi
-    local hl
-    hl=$(hash_line "$SPOS_FILE" "$SPOS_LINE" "$SRC_HASH" "$(to_sri "$SRC_HASH" "$SRC_ALGO" || true)" \
-         "$(nixx hash convert --to nix32 "$(to_sri "$SRC_HASH" "$SRC_ALGO" || echo x)" 2>/dev/null || true)" "$SRC_HEX")
+    local hl H_SRI H_N32
+    H_SRI=$(to_sri "$SRC_HASH" "$SRC_ALGO" || true)
+    H_N32=$(nixx hash convert --to nix32 "${H_SRI:-x}" 2>/dev/null || true)
+    hl=$(hash_line "$SPOS_FILE" "$SPOS_LINE" "$SRC_HASH" "$H_SRI" "$H_N32" "$SRC_HEX")
     if [ -n "$hl" ]; then
       [ "$hl" -lt "$L_FROM" ] && L_FROM=$hl
       [ "$hl" -gt "$L_TO" ] && L_TO=$hl
       L_WHAT="$L_WHAT and hash"
     fi
     case "$L_WHAT" in "version, source") L_WHAT="version and source" ;; esac
+    # A shared builder (postgresql/generic.nix, say) defines src but gets the
+    # version and hash passed in from a file per version (postgresql/18.nix).
+    # Then link the file that holds the hash, and show the builder separately.
+    if [ -z "$hl" ]; then
+      local HFILE
+      HFILE=$(hash_file "$SPOS_FILE" "$SRC_HASH" "$H_SRI" "$H_N32" "$SRC_HEX")
+      if [ -n "$HFILE" ]; then
+        BUILDER=$RECIPE; B_FROM=$L_FROM; B_TO=$L_TO
+        # Extend the builder's range to the line that passes the hash on
+        # ("inherit hash" or "hash = hash"), when it's close to src.
+        local bh
+        bh=$(awk -v s="$SPOS_LINE" 'NR > s && NR <= s + 12 && /(inherit[^;]*[[:space:]]hash[[:space:];])|(^[[:space:]]*(sha256|hash)[[:space:]]*=)/ { print NR; exit }' "$SPOS_FILE")
+        [ -n "$bh" ] && B_TO=$bh
+        RECIPE=${HFILE#/nix/store/*-source/}
+        hl=$(hash_line "$HFILE" 1 "$SRC_HASH" "$H_SRI" "$H_N32" "$SRC_HEX")
+        L_FROM=$hl; L_TO=$hl; L_WHAT="hash"
+        local vl
+        vl=$(hash_line "$HFILE" "$hl" "\"$PVER\"")
+        if [ -n "$vl" ]; then
+          [ "$vl" -lt "$L_FROM" ] && L_FROM=$vl
+          [ "$vl" -gt "$L_TO" ] && L_TO=$vl
+          L_WHAT="version and hash"
+        fi
+      fi
+    fi
   elif [ -n "$RECIPE" ] && [ -n "$LINE" ]; then
     L_FROM=$LINE; L_TO=$LINE
   fi
@@ -1203,6 +1249,11 @@ audit_nixpkgs() {
       [ "$L_TO" != "$L_FROM" ] && { anchor="$anchor-L$L_TO"; lines="lines $L_FROM-$L_TO"; }
     fi
     row "Recipe file:" "$RECIPE${lines:+ ($lines${L_WHAT:+: $L_WHAT})}" "https://github.com/$REPO/blob/$REV/$RECIPE$anchor"
+    if [ -n "$BUILDER" ]; then
+      anchor="#L$B_FROM"; lines="line $B_FROM"
+      [ "$B_TO" != "$B_FROM" ] && { anchor="$anchor-L$B_TO"; lines="lines $B_FROM-$B_TO"; }
+      row "Builder:" "$BUILDER ($lines: fetches the source with that hash)" "https://github.com/$REPO/blob/$REV/$BUILDER$anchor"
+    fi
   fi
   if [ "$HAS_SRC" = true ]; then
     row "Source:" "$SRC_URL"
