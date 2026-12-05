@@ -3,7 +3,7 @@
 # Copyright (c) 2026 James Bayer. MIT License; see LICENSE.
 set -euo pipefail
 
-VERSION="0.6.1"
+VERSION="0.7.0"
 
 usage() {
   cat <<'EOF'
@@ -1102,7 +1102,14 @@ audit_nixpkgs() {
         path = t s.outPath;
       } else null;
     }'
-  EVAL=$(nixx eval --json "$REF#$ATTR" --apply "$APPLY" 2>"$EVAL_ERR" || true)
+  # Flox's catalog includes unfree packages, and nixpkgs refuses to evaluate
+  # them by default. Import nixpkgs with allowUnfree (it doesn't change the
+  # build path) and no overlays, in pure mode, so nothing in this machine's
+  # ~/.config/nixpkgs can change what the recipe builds.
+  local PKG_EXPR="let pkgs = import (builtins.getFlake \"$REF\").outPath {
+      system = \"$SYSTEM\"; config = { allowUnfree = true; }; overlays = [ ];
+    }; in pkgs.lib.getAttrFromPath (pkgs.lib.splitString \".\" \"$ATTR\") pkgs"
+  EVAL=$(nixx eval --json --expr "($APPLY) ($PKG_EXPR)" 2>"$EVAL_ERR" || true)
   if [ -z "$EVAL" ]; then
     local why; why=$(grep -m1 -E 'error' "$EVAL_ERR" | sed 's/^ *//' | cut -c1-140)
     rm -f "$EVAL_ERR"
@@ -1123,8 +1130,16 @@ audit_nixpkgs() {
   EVAL_DRV=$(ev .drv); EVAL_OUT=$(ev .out); POS=$(ev .pos)
   RECIPE=${POS%:*}; LINE=${POS##*:}
   case "$RECIPE" in /nix/store/*-source/*) RECIPE=${RECIPE#/nix/store/*-source/} ;; *) RECIPE=""; LINE="" ;; esac
-  local S5=fail
-  [ -n "$EVAL_OUT" ] && [ "$EVAL_OUT" = "$OUT" ] && S5=pass
+  local S5=fail S5_WHY=""
+  if [ -z "$EVAL_OUT" ]; then
+    # The recipe couldn't be evaluated (marked broken or insecure, say). That
+    # isn't evidence of a different build, so step 5 can't be checked.
+    S5=cant
+    S5_WHY=$(nixx eval --raw --expr "(builtins.getAttr \"$OUTNAME\" ($PKG_EXPR)).outPath" 2>&1 >/dev/null \
+      | grep -E 'error: .' | tail -1 | sed 's/^ *error: *//' | cut -c1-140 || true)
+  elif [ "$EVAL_OUT" = "$OUT" ]; then
+    S5=pass
+  fi
 
   # Source facts.
   local HAS_SRC=false SRC_URLS="" SRC_URL="" SRC_HASH="" SRC_ALGO="" SRC_MODE="" SRC_PATH="" SRC_HEX="" SRC_FORGE=false NURLS=0
@@ -1218,6 +1233,9 @@ audit_nixpkgs() {
     fi
     if [ "$S5" = pass ]; then
       rowp "Why it holds:" "The build path is computed from the recipe, and the recipe names this exact source and hash (confirmed in step 5)."
+    elif [ "$S5" = cant ]; then
+      s4=cant
+      rowp "Unconfirmed:" "step 5 couldn't work out what this recipe builds, so this may not be the source of the signed build."
     else
       s4=cant
       rowp "Unconfirmed:" "step 5 found this recipe gives a different build, so this may not be the source of the signed build."
@@ -1229,15 +1247,18 @@ audit_nixpkgs() {
   begin 5 "Recipe re-checked"
   if [ "$S5" = pass ]; then
     say "Re-reading the recipe from nixpkgs gives the same build. This doesn't rebuild $PNAME; it works out what the recipe would build."
+  elif [ "$S5" = cant ]; then
+    say "Couldn't work out what the recipe from nixpkgs builds, so it can't be compared with step 2."
   else
     say "Re-reading the recipe from nixpkgs gives a DIFFERENT build than the one recorded."
   fi
   row "Re-read:" "$ATTR at github.com/$REPO commit $REV"
-  if [ -n "$DRV" ]; then
+  if [ -n "$DRV" ] && [ "$S5" != cant ]; then
     if [ "$EVAL_DRV" = "$DRV" ]; then row "Recipe:" "$EVAL_DRV  $SAME (step 2)"
     else row "Recipe:" "${EVAL_DRV:-(none)}  $DIFF (step 2)"; fi
   fi
   if [ "$S5" = pass ]; then row "Build:" "$EVAL_OUT  $SAME (step 2)"
+  elif [ "$S5" = cant ]; then rowp "Error:" "${S5_WHY:-nix eval gave no build path}"
   else row "Build:" "${EVAL_OUT:-(none)}  $DIFF (step 2)"; fi
   [ -n "$DRV" ] && [ "$EVAL_DRV" != "$DRV" ] && [ "$S5" = pass ] \
     && rowp "Note:" "The recipe differs from the lockfile's but gives the same build, which is what matters."
@@ -1291,38 +1312,180 @@ audit_nixpkgs() {
   step7 "$PNAME" "$SRC_URLS" "$SRC_PATH" "$SRC_FORGE" "$SRC_MODE" "$SRC_HASH" "$REPO" "$REV" "$REVDATE" "$RECIPE" "$SAME_SRC" "$SRC_HEX"
 }
 
-# Steps 4-7 for a package published to a Flox catalog.
+# The first and last line of the [build.<name>] table in a manifest read on
+# stdin, and its version if set as a plain string: "<first> <last> <version>".
+# Lines inside multi-line strings (command = ''' ... ''') aren't mistaken for
+# table headers.
+build_section() {
+  awk -v h1="[build.$1]" -v h2="[build.\"$1\"]" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function count(s, d,   n) { n = 0; while ((i = index(s, d)) > 0) { n++; s = substr(s, i + length(d)) } return n }
+    {
+      t = trim($0)
+      if (!ml && t ~ /^\[/) {
+        if (inb) { done = 1 }
+        else if (t == h1 || t == h2) { inb = 1; first = NR; last = NR }
+      }
+      if (inb && !done) {
+        if (t != "" && t !~ /^#/) last = NR
+        if (!ml && match(t, /^version[ \t]*=[ \t]*"[^"]*"/)) { v = substr(t, RSTART, RLENGTH); sub(/^version[ \t]*=[ \t]*"/, "", v); sub(/"$/, "", v); ver = v }
+      }
+      if ((count($0, "'"'''"'") + count($0, "\"\"\"")) % 2 == 1) ml = !ml
+    }
+    END { if (first) print first, last, ver }'
+}
+
+# Steps 4-7 for a package published to a Flox catalog. The recipe is the
+# [build.<name>] table of a manifest (or a Nix file under .flox/pkgs) at the
+# commit the publisher recorded, and the source is that commit.
 audit_published() {
+  local TMP FETCHED=false
+  TMP=$(mktemp -d)
+  if command -v git >/dev/null && git -C "$TMP" init -q 2>/dev/null \
+     && GIT_TERMINAL_PROMPT=0 git -C "$TMP" fetch -q --depth 1 "$REPO_URL" "$REV" </dev/null 2>/dev/null; then
+    FETCHED=true
+  fi
+  gitc() { git -C "$TMP" "$@"; }
+
+  # ---- 4. build -> upstream source
   begin 4 "Build $ARROW upstream source"
-  say "The publisher recorded the repository and commit this build came from."
+  say "The catalog records the repository and commit this build was published from."
   row "Source repo:" "$REPO_URL"
   row "Commit:" "$REV"
   [ -n "$REPO" ] && row "" "https://github.com/$REPO/commit/$REV"
+  rowp "Note:" "This is the publisher's record. Unlike a nixpkgs build, the build path isn't computed from it, so only a rebuild ties the two together."
   end pass
 
-  begin 5 "Recipe re-checked"
-  if command -v git >/dev/null; then
-    local TMP; TMP=$(mktemp -d)
-    # Never prompt. Saved git credentials still work, so private repos you can read are checked too.
-    if git -C "$TMP" init -q && GIT_TERMINAL_PROMPT=0 \
-         git -C "$TMP" fetch -q --depth 1 "$REPO_URL" "$REV" </dev/null 2>/dev/null; then
-      say "That commit exists in the publisher's repository."
-      row "Fetched:" "$REV  $OK"
-      rm -rf "$TMP"; end pass
-    else
-      say "Couldn't fetch that commit. The repository may be private, or not on GitHub."
-      rm -rf "$TMP"; end cant
-    fi
-  else
-    say "git isn't installed, so the commit couldn't be fetched."; end cant
+  if [ "$FETCHED" != true ]; then
+    local why="The repository may be private (flox audit uses your saved git credentials but never prompts), or the repository moved, or the commit isn't in it."
+    command -v git >/dev/null || why="git isn't installed."
+    begin 5 "Recipe re-checked"; say "Couldn't fetch commit $REV from $REPO_URL."; rowp "Why:" "$why"; end cant
+    begin 6 "Source re-downloaded"; say "Needs the commit from step 5."; end cant
+    begin 7 "Independent records agree"; say "Needs the commit from step 5."; end cant
+    rm -rf "$TMP"; return 0
   fi
 
+  # ---- 5. recipe re-checked
+  # Which name the publisher built it as: the package name, or the last part
+  # of the catalog path (jbayer/flox-audit -> flox-audit).
+  local PKGPATH NAMES n f RFILE="" RFIRST="" RLAST="" RVER="" sec
+  PKGPATH=$(jq -r '."pkg-path" // empty' <<<"$(jq -c --arg p "$PKG" '.manifest.install[$p] // {}' "$LOCK")")
+  NAMES=$(printf '%s\n%s\n' "$PNAME" "${PKGPATH##*/}" | awk 'NF && !seen[$0]++')
+  while IFS= read -r f; do
+    while IFS= read -r n; do
+      sec=$(gitc show "$REV:$f" 2>/dev/null | build_section "$n" || true)
+      [ -n "$sec" ] && { RFILE=$f; read -r RFIRST RLAST RVER <<<"$sec"; break 2; }
+    done <<<"$NAMES"
+  done < <(gitc ls-tree -r --name-only "$REV" | grep -E '(^|/)\.flox/env/manifest\.toml$' || true)
+  local NIXFILE=""
+  if [ -z "$RFILE" ]; then
+    while IFS= read -r n; do
+      for f in ".flox/pkgs/$n.nix" ".flox/pkgs/$n/default.nix"; do
+        gitc cat-file -e "$REV:$f" 2>/dev/null && { NIXFILE=$f; break 2; }
+      done
+    done <<<"$NAMES"
+  fi
+
+  begin 5 "Recipe re-checked"
+  local s5=pass
+  if [ -n "$RFILE" ]; then
+    if [ -n "$RVER" ] && [ -n "$PVER" ] && [ "$RVER" != "$PVER" ]; then
+      say "The recipe at that commit declares a different version than the one installed."
+    else
+      say "The build recipe is in the publisher's repository at that commit."
+    fi
+    row "Recipe file:" "$RFILE (lines $RFIRST-$RLAST: [build.$n])"
+    [ -n "$REPO" ] && row "" "https://github.com/$REPO/blob/$REV/$RFILE#L$RFIRST-L$RLAST"
+    if [ -n "$RVER" ] && [ -n "$PVER" ]; then
+      if [ "$RVER" = "$PVER" ]; then row "Version:" "$RVER in the recipe, $PVER in the lockfile  $SAME"
+      else s5=fail; row "Version:" "$RVER in the recipe, $PVER in the lockfile  $DIFF"; fi
+    else
+      rowp "Version:" "not set as plain text in the recipe, so it can't be compared"
+    fi
+  elif [ -n "$NIXFILE" ]; then
+    say "The build recipe is in the publisher's repository at that commit."
+    row "Recipe file:" "$NIXFILE"
+    [ -n "$REPO" ] && row "" "https://github.com/$REPO/blob/$REV/$NIXFILE"
+  else
+    s5=cant
+    say "Couldn't find a recipe for $PNAME at that commit."
+    rowp "Looked for:" "[build.$(head -1 <<<"$NAMES")] in .flox/env/manifest.toml, and .flox/pkgs/$(head -1 <<<"$NAMES").nix"
+  fi
+  rowp "Not checked:" "that this recipe produced the build. To prove it, run flox build at that commit and compare the build path with step 2."
+  end "$s5"
+
+  # ---- 6. source re-downloaded
+  # A git commit ID is a hash over the commit's whole file tree, and git
+  # re-hashes every object it receives, so fetching the commit checks the source.
   begin 6 "Source re-downloaded"
-  say "Doesn't apply: built on the publisher's machine or CI, not from a public recipe."
-  end na
+  local TREE NFILES ALGO
+  TREE=$(gitc rev-parse "$REV^{tree}" 2>/dev/null || true)
+  NFILES=$(gitc ls-tree -r "$REV" 2>/dev/null | wc -l | tr -d ' ')
+  ALGO=$(gitc rev-parse --show-object-format 2>/dev/null || echo sha1)
+  if [ -n "$TREE" ] && gitc fsck --full --no-dangling --no-progress "$REV" >/dev/null 2>&1; then
+    say "Downloading that commit again today gives exactly the source it names."
+    row "Downloaded:" "$REPO_URL"
+    row "Commit:" "$REV  $SAME"
+    row "File tree:" "$TREE ($NFILES files)"
+    rowp "How:" "A commit ID is a hash of all its files. git re-hashed every file it downloaded ($ALGO, with collision detection) and they match."
+    end pass
+  else
+    say "The downloaded commit doesn't check out: git found objects that don't match their hashes."
+    row "Commit:" "$REV  $DIFF"
+    end fail
+  fi
+
+  # ---- 7. independent records
+  # The catalog's record (the lockfile) against what the repository itself
+  # shows: is the commit on the default branch or tagged, and is it signed?
   begin 7 "Independent records agree"
-  say "Doesn't apply: there's no public recipe to compare with."
-  end na
+  local s7=pass HEADREF ONMAIN="" TAGS="" r sha ref
+  HEADREF=$(GIT_TERMINAL_PROMPT=0 git ls-remote --symref "$REPO_URL" HEAD </dev/null 2>/dev/null | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2; exit}')
+  if GIT_TERMINAL_PROMPT=0 gitc fetch -q --filter=blob:none "$REPO_URL" "${HEADREF:-HEAD}" </dev/null 2>/dev/null; then
+    if gitc merge-base --is-ancestor "$REV" FETCH_HEAD 2>/dev/null; then ONMAIN=yes; else ONMAIN=no; fi
+  fi
+  while read -r sha ref; do
+    [ "$sha" = "$REV" ] || continue
+    ref=${ref#refs/tags/}; ref=${ref%^\{\}}
+    case " $TAGS " in *" $ref "*) ;; *) TAGS="${TAGS:+$TAGS }$ref" ;; esac
+  done < <(GIT_TERMINAL_PROMPT=0 git ls-remote --tags "$REPO_URL" </dev/null 2>/dev/null || true)
+
+  local SIGNED=no VER="" REASON=""
+  gitc cat-file -p "$REV" 2>/dev/null | grep -q '^gpgsig' && SIGNED=yes
+  if [ -n "$REPO" ]; then
+    r=$(gh_get "repos/$REPO/commits/$REV" 2>/dev/null || true)
+    VER=$(jq -r '.commit.verification.verified // empty' <<<"$r" 2>/dev/null || true)
+    REASON=$(jq -r '.commit.verification.reason // empty' <<<"$r" 2>/dev/null || true)
+  fi
+
+  case "$ONMAIN" in
+    yes) say "The repository's own history agrees with the catalog's record." ;;
+    no)  if [ -n "$TAGS" ]; then say "The repository tags this commit, though it isn't on ${HEADREF:-the default branch}."
+         else s7=cant; say "The commit isn't on ${HEADREF:-the default branch} and has no tag. It may be on another branch, or only in a fork."; fi ;;
+    *)   s7=cant; say "Couldn't read the repository's history to compare." ;;
+  esac
+  sub "catalog (your lockfile)"
+  row "  Records:" "$REPO_URL at $REV"
+  sub "repository"
+  case "$ONMAIN" in
+    yes) row "  ${HEADREF:-Default}:" "contains this commit  $OK" ;;
+    no)  row "  ${HEADREF:-Default}:" "doesn't contain this commit" ;;
+    *)   row "  Branch:" "couldn't fetch the default branch" ;;
+  esac
+  if [ -n "$TAGS" ]; then row "  Tags:" "$TAGS  $OK"; else row "  Tags:" "none on this commit"; fi
+  if [ "$VER" = true ]; then
+    row "  Signed:" "yes, verified by GitHub  $OK"
+  elif [ "$SIGNED" = yes ]; then
+    case "$REASON" in
+      bad_signature|invalid|malformed_signature) s7=fail; row "  Signed:" "signature does NOT verify (GitHub: $REASON)  $DIFF" ;;
+      "") row "  Signed:" "has a signature; flox audit couldn't ask GitHub to verify it" ;;
+      *)  row "  Signed:" "has a signature GitHub couldn't verify ($REASON)" ;;
+    esac
+  else
+    row "  Signed:" "no"
+  fi
+  end "$s7"
+  rm -rf "$TMP"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

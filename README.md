@@ -143,9 +143,14 @@ At the end, `Result:` says whether every link checks out, or names the first ste
 
 ### Packages published to a Flox catalog
 
-Steps 1 to 3 work the same way, using the local copy's signatures when no public cache has the build. Step 4 shows the publisher's repository and commit, and step 5 checks that the commit can be fetched. Private repositories are checked if your saved git credentials can read them. `flox audit` never prompts for credentials. Steps 6 and 7 don't apply.
+Steps 1 to 3 work the same way, using the local copy's signatures when no public cache has the build. Steps 4 to 7 use the repository and commit the catalog recorded. Private repositories are checked if your saved git credentials can read them. `flox audit` never prompts for credentials.
 
-A package published to a catalog was built on the publisher's machine or CI. To check it end to end, rebuild it from that commit and compare the build path.
+4. **Build → upstream source.** Shows the repository and commit the catalog recorded, with a link.
+5. **Recipe re-checked.** Fetches that commit and finds the `[build.<name>]` table in `.flox/env/manifest.toml` (or `.flox/pkgs/<name>.nix`), with a link to its lines. If the recipe sets a plain `version`, it has to match the installed version.
+6. **Source re-downloaded.** A git commit ID is a hash of every file in the commit. `git fsck` re-hashes everything that was downloaded, so the source is exactly what the commit names. Shows the commit and its file tree hash.
+7. **Independent records agree.** Compares the catalog's record with the repository's own: whether the commit is on the default branch, which tags point to it, and whether it's signed (and, on GitHub, whether GitHub verifies the signature). A commit that's on no default branch and has no tag can't be checked. A signature GitHub says is bad fails.
+
+None of this proves the build came from that commit, because a published build path isn't computed from the source the way a nixpkgs one is. To check it end to end, run `flox build` at that commit and compare the build path with step 2.
 
 ## Step 7: independent records
 
