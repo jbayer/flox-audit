@@ -3,7 +3,7 @@
 # Copyright (c) 2026 James Bayer. MIT License; see LICENSE.
 set -euo pipefail
 
-VERSION="0.6.0"
+VERSION="0.6.1"
 
 usage() {
   cat <<'EOF'
@@ -860,14 +860,26 @@ main() {
   [ -n "$ENTRY" ] || { echo "flox audit: '$PKG' is not installed for $SYSTEM in $LOCK" >&2; exit 2; }
 
   field() { jq -r "$1 // empty" <<<"$ENTRY"; }
-  local URL REV ATTR DRV OUTNAME OUT HASHPART REPO KIND PNAME PVER REVDATE
+  local URL REV ATTR DRV OUTNAME OUT HASHPART REPO KIND PNAME PVER REVDATE GIT_URL REPO_URL
   URL=$(field .locked_url); REV=$(field .rev); ATTR=$(field .attr_path); DRV=$(field .derivation)
   PNAME=$(field .pname); PVER=$(field .version); REVDATE=$(field .rev_date); REVDATE=${REVDATE%%T*}
   OUTNAME=$(jq -r '(.outputs_to_install // ["out"])[0]' <<<"$ENTRY")
   [[ $OUTNAME =~ ^[A-Za-z0-9_-]+$ ]] || { echo "flox audit: unexpected output name '$OUTNAME' in $LOCK" >&2; exit 2; }
   OUT=$(jq -r --arg o "$OUTNAME" '.outputs[$o]' <<<"$ENTRY")
   HASHPART=$(basename "$OUT" | cut -d- -f1)
-  REPO=$(sed -E 's#^https://github.com/([^?]+).*#\1#' <<<"$URL")
+  # The repository the lockfile names. Publishers' repositories can be recorded
+  # as https, ssh or scp-style git URLs. REPO is owner/name when it's on
+  # GitHub; REPO_URL is what to fetch and show.
+  GIT_URL=${URL%%\?*}; GIT_URL=${GIT_URL#git+}
+  case "$GIT_URL" in
+    https://github.com/*)   REPO=${GIT_URL#https://github.com/} ;;
+    ssh://git@github.com/*) REPO=${GIT_URL#ssh://git@github.com/} ;;
+    git@github.com:*)       REPO=${GIT_URL#git@github.com:} ;;
+    github:*)               REPO=${GIT_URL#github:} ;;
+    *)                      REPO="" ;;
+  esac
+  REPO=${REPO%/}; REPO=${REPO%.git}
+  if [ -n "$REPO" ]; then REPO_URL="https://github.com/$REPO"; else REPO_URL=$GIT_URL; fi
   case "$REPO" in */nixpkgs) KIND=nixpkgs ;; *) KIND=published ;; esac
   [ -n "$PNAME" ] || PNAME=$PKG
 
@@ -924,8 +936,9 @@ main() {
     row "Recipe from:" "nixpkgs (the Nix package collection), github.com/$REPO"
     row "nixpkgs:" "$REV${REVDATE:+ (committed $REVDATE)}" "https://github.com/$REPO/commit/$REV"
   else
-    row "Published from:" "https://github.com/$REPO"
-    row "Commit:" "$REV${REVDATE:+ ($REVDATE)}" "https://github.com/$REPO/commit/$REV"
+    row "Source repo:" "$REPO_URL"
+    row "Commit:" "$REV${REVDATE:+ ($REVDATE)}"
+    [ -n "$REPO" ] && row "" "https://github.com/$REPO/commit/$REV"
   fi
   end pass
 
@@ -989,7 +1002,7 @@ main() {
        --sigs-needed 1 --no-contents "$OUT" >/dev/null 2>&1; then CACHE_OK=true; fi
   if [ "$INSTALLED" = true ]; then
     LOCAL_SIGNERS=$(nixx path-info --sigs "$OUT" 2>/dev/null | awk '{for (i = 2; i <= NF; i++) print $i}' \
-      | cut -d: -f1 | sort -u | paste -sd, - | sed 's/,/, /g')
+      | grep ':' | cut -d: -f1 | sort -u | paste -sd, - | sed 's/,/, /g' || true)
     nixx store verify --trusted-public-keys "$TRUSTED_KEYS" --sigs-needed 1 --no-contents "$OUT" >/dev/null 2>&1 \
       && LOCAL_OK=true
   fi
@@ -1282,8 +1295,9 @@ audit_nixpkgs() {
 audit_published() {
   begin 4 "Build $ARROW upstream source"
   say "The publisher recorded the repository and commit this build came from."
-  row "Published from:" "https://github.com/$REPO"
-  row "Commit:" "$REV" "https://github.com/$REPO/commit/$REV"
+  row "Source repo:" "$REPO_URL"
+  row "Commit:" "$REV"
+  [ -n "$REPO" ] && row "" "https://github.com/$REPO/commit/$REV"
   end pass
 
   begin 5 "Recipe re-checked"
@@ -1291,7 +1305,7 @@ audit_published() {
     local TMP; TMP=$(mktemp -d)
     # Never prompt. Saved git credentials still work, so private repos you can read are checked too.
     if git -C "$TMP" init -q && GIT_TERMINAL_PROMPT=0 \
-         git -C "$TMP" fetch -q --depth 1 "https://github.com/$REPO" "$REV" </dev/null 2>/dev/null; then
+         git -C "$TMP" fetch -q --depth 1 "$REPO_URL" "$REV" </dev/null 2>/dev/null; then
       say "That commit exists in the publisher's repository."
       row "Fetched:" "$REV  $OK"
       rm -rf "$TMP"; end pass
