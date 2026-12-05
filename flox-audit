@@ -1102,7 +1102,14 @@ audit_nixpkgs() {
         path = t s.outPath;
       } else null;
     }'
-  EVAL=$(nixx eval --json "$REF#$ATTR" --apply "$APPLY" 2>"$EVAL_ERR" || true)
+  # Flox's catalog includes unfree packages, and nixpkgs refuses to evaluate
+  # them by default. Import nixpkgs with allowUnfree (it doesn't change the
+  # build path) and no overlays, in pure mode, so nothing in this machine's
+  # ~/.config/nixpkgs can change what the recipe builds.
+  local PKG_EXPR="let pkgs = import (builtins.getFlake \"$REF\").outPath {
+      system = \"$SYSTEM\"; config = { allowUnfree = true; }; overlays = [ ];
+    }; in pkgs.lib.getAttrFromPath (pkgs.lib.splitString \".\" \"$ATTR\") pkgs"
+  EVAL=$(nixx eval --json --expr "($APPLY) ($PKG_EXPR)" 2>"$EVAL_ERR" || true)
   if [ -z "$EVAL" ]; then
     local why; why=$(grep -m1 -E 'error' "$EVAL_ERR" | sed 's/^ *//' | cut -c1-140)
     rm -f "$EVAL_ERR"
@@ -1123,8 +1130,16 @@ audit_nixpkgs() {
   EVAL_DRV=$(ev .drv); EVAL_OUT=$(ev .out); POS=$(ev .pos)
   RECIPE=${POS%:*}; LINE=${POS##*:}
   case "$RECIPE" in /nix/store/*-source/*) RECIPE=${RECIPE#/nix/store/*-source/} ;; *) RECIPE=""; LINE="" ;; esac
-  local S5=fail
-  [ -n "$EVAL_OUT" ] && [ "$EVAL_OUT" = "$OUT" ] && S5=pass
+  local S5=fail S5_WHY=""
+  if [ -z "$EVAL_OUT" ]; then
+    # The recipe couldn't be evaluated (marked broken or insecure, say). That
+    # isn't evidence of a different build, so step 5 can't be checked.
+    S5=cant
+    S5_WHY=$(nixx eval --raw --expr "(builtins.getAttr \"$OUTNAME\" ($PKG_EXPR)).outPath" 2>&1 >/dev/null \
+      | grep -E 'error: .' | tail -1 | sed 's/^ *error: *//' | cut -c1-140 || true)
+  elif [ "$EVAL_OUT" = "$OUT" ]; then
+    S5=pass
+  fi
 
   # Source facts.
   local HAS_SRC=false SRC_URLS="" SRC_URL="" SRC_HASH="" SRC_ALGO="" SRC_MODE="" SRC_PATH="" SRC_HEX="" SRC_FORGE=false NURLS=0
@@ -1218,6 +1233,9 @@ audit_nixpkgs() {
     fi
     if [ "$S5" = pass ]; then
       rowp "Why it holds:" "The build path is computed from the recipe, and the recipe names this exact source and hash (confirmed in step 5)."
+    elif [ "$S5" = cant ]; then
+      s4=cant
+      rowp "Unconfirmed:" "step 5 couldn't work out what this recipe builds, so this may not be the source of the signed build."
     else
       s4=cant
       rowp "Unconfirmed:" "step 5 found this recipe gives a different build, so this may not be the source of the signed build."
@@ -1229,15 +1247,18 @@ audit_nixpkgs() {
   begin 5 "Recipe re-checked"
   if [ "$S5" = pass ]; then
     say "Re-reading the recipe from nixpkgs gives the same build. This doesn't rebuild $PNAME; it works out what the recipe would build."
+  elif [ "$S5" = cant ]; then
+    say "Couldn't work out what the recipe from nixpkgs builds, so it can't be compared with step 2."
   else
     say "Re-reading the recipe from nixpkgs gives a DIFFERENT build than the one recorded."
   fi
   row "Re-read:" "$ATTR at github.com/$REPO commit $REV"
-  if [ -n "$DRV" ]; then
+  if [ -n "$DRV" ] && [ "$S5" != cant ]; then
     if [ "$EVAL_DRV" = "$DRV" ]; then row "Recipe:" "$EVAL_DRV  $SAME (step 2)"
     else row "Recipe:" "${EVAL_DRV:-(none)}  $DIFF (step 2)"; fi
   fi
   if [ "$S5" = pass ]; then row "Build:" "$EVAL_OUT  $SAME (step 2)"
+  elif [ "$S5" = cant ]; then rowp "Error:" "${S5_WHY:-nix eval gave no build path}"
   else row "Build:" "${EVAL_OUT:-(none)}  $DIFF (step 2)"; fi
   [ -n "$DRV" ] && [ "$EVAL_DRV" != "$DRV" ] && [ "$S5" = pass ] \
     && rowp "Note:" "The recipe differs from the lockfile's but gives the same build, which is what matters."
