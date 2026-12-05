@@ -38,7 +38,7 @@
           "gnupg",
           "xz"
         ],
-        "version": "0.3.3",
+        "version": "0.4.0",
         "description": "flox audit: trace a package in a Flox environment back to its signed binary, build recipe and source"
       }
     }
@@ -47,31 +47,28 @@
     {
       "attr_path": "coreutils",
       "broken": false,
-      "derivation": "/nix/store/hxf8a0911gbs62z0l8df93b4lcz62amz-coreutils-9.12.drv",
+      "derivation": "/nix/store/pxzh2ld1zibpy0dpdb5fw5z0iydzna1j-coreutils-9.12.drv",
       "description": "GNU Core Utilities",
       "install_id": "coreutils",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "coreutils-9.12",
       "pname": "coreutils",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T05:47:30.505772Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.197975Z",
       "stabilities": [
         "unstable"
       ],
       "unfree": false,
       "version": "9.12",
       "outputs_to_install": [
-        "out",
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "info": "/nix/store/anb5viyiqh161jwma2agpfhb4j1arrbh-coreutils-9.12-info",
-        "out": "/nix/store/s3nhfncnjczym02h4rz782phaz760jr8-coreutils-9.12"
+        "info": "/nix/store/nlg0bssqany7j9w2yi31x8cnczgfvvqw-coreutils-9.12-info",
+        "out": "/nix/store/85xccc0wq2nqmp5ivaqbbb36mr5pkxxf-coreutils-9.12"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -80,17 +77,17 @@
     {
       "attr_path": "coreutils",
       "broken": false,
-      "derivation": "/nix/store/jnsqzhxxp033jiqgjsh6bhqyzl6rgbn3-coreutils-9.12.drv",
+      "derivation": "/nix/store/57vzw8rn26hl7i3174dmkr6bqy6bgqjp-coreutils-9.12.drv",
       "description": "GNU Core Utilities",
       "install_id": "coreutils",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "coreutils-9.12",
       "pname": "coreutils",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:13:34.296212Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.209141Z",
       "stabilities": [
         "unstable"
       ],
@@ -98,15 +95,12 @@
       "version": "9.12",
       "outputs_to_install": [
         "out",
-        "out",
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/74a6jzwpnvq11yfvigcsjawnkbnmn1zk-coreutils-9.12-debug",
-        "info": "/nix/store/mdj34p061d09vkij5mk46a2n7zzy61x7-coreutils-9.12-info",
-        "out": "/nix/store/jw0lpdmxdr8ixp4a0hmjpvdg4r6y7p35-coreutils-9.12"
+        "debug": "/nix/store/xw7bm65hzbrjq1znccqrxa7jm5sdbg6n-coreutils-9.12-debug",
+        "info": "/nix/store/4zwrinadvmgdybd45d8vlga7378nxkad-coreutils-9.12-info",
+        "out": "/nix/store/fb9k5vj51n3anv86i0cbq7p8bn95x1vi-coreutils-9.12"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -115,17 +109,17 @@
     {
       "attr_path": "coreutils",
       "broken": false,
-      "derivation": "/nix/store/dbmbyzj1j9sj5ap1jyr8d9rhppx50jn6-coreutils-9.12.drv",
+      "derivation": "/nix/store/rdiclx827hb30ildip8v1ahcj6yfmxq6-coreutils-9.12.drv",
       "description": "GNU Core Utilities",
       "install_id": "coreutils",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "coreutils-9.12",
       "pname": "coreutils",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:41:47.747931Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.657754Z",
       "stabilities": [
         "unstable"
       ],
@@ -133,15 +127,12 @@
       "version": "9.12",
       "outputs_to_install": [
         "out",
-        "out",
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/hc5f288zsm6qcj48rpba2dj8m8c0f6f6-coreutils-9.12-debug",
-        "info": "/nix/store/sg53rkfxqj38mir2k7zdn1g2dzpdmbqf-coreutils-9.12-info",
-        "out": "/nix/store/a50ml7za6h61m4mv4cdbvkl33c6sx5yn-coreutils-9.12"
+        "debug": "/nix/store/w6cbjbajka4q4kx36maxgdf6xw6br2xn-coreutils-9.12-debug",
+        "info": "/nix/store/a5scggg2rmably0iv3dgxk62p5gwjc9r-coreutils-9.12-info",
+        "out": "/nix/store/g57zg1bh6jvpzvzdpn0x6dlkcdfh55wm-coreutils-9.12"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -150,17 +141,86 @@
     {
       "attr_path": "curl",
       "broken": false,
-      "derivation": "/nix/store/w67x8rji1zrhmnlfdrfpjxj11fx6zay8-curl-8.23.0.drv",
+      "derivation": "/nix/store/pfnsx8qlddl14w887i8nm4scjpkhinxv-curl-8.23.0.drv",
       "description": "Command line tool for transferring files with URL syntax",
       "install_id": "curl",
       "license": "curl",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "curl-8.23.0",
       "pname": "curl",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T05:47:30.506595Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.198821Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "8.23.0",
+      "outputs_to_install": [
+        "bin",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/s4ay20lzsb63gihrzvv1y0dglxy4dnj3-curl-8.23.0-bin",
+        "dev": "/nix/store/k6d9s1iza5xdzv4ib0zf2ajwjjbvp579-curl-8.23.0-dev",
+        "devdoc": "/nix/store/laxfq642x37a3ripi927h6ql42q5i95g-curl-8.23.0-devdoc",
+        "man": "/nix/store/x25gk883ykvwf1jnqwgy09awviq41429-curl-8.23.0-man",
+        "out": "/nix/store/d8sy6jv7x66gqpcvjdffhgx2cj7xfpih-curl-8.23.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "curl",
+      "broken": false,
+      "derivation": "/nix/store/j034dvnigk804hqpgp7vh98b35bsmr6l-curl-8.23.0.drv",
+      "description": "Command line tool for transferring files with URL syntax",
+      "install_id": "curl",
+      "license": "curl",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "curl-8.23.0",
+      "pname": "curl",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.210668Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "8.23.0",
+      "outputs_to_install": [
+        "bin",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/w9yianibmaidrxxfbnnagciv2md6nywr-curl-8.23.0-bin",
+        "debug": "/nix/store/r99bdlwr7dis2xqp4q3cs93xf3hs91is-curl-8.23.0-debug",
+        "dev": "/nix/store/pz1zfvivfn9vapigqfkjrpbwhm7192qa-curl-8.23.0-dev",
+        "devdoc": "/nix/store/am32gw3ckbhwz8lflc03366ssx5bpdxr-curl-8.23.0-devdoc",
+        "man": "/nix/store/lx33mfyxbg2xy3zd16l2ld7gcgr58ypq-curl-8.23.0-man",
+        "out": "/nix/store/8ng5wbm0348k77cl3rks24svxyr69b86-curl-8.23.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "curl",
+      "broken": false,
+      "derivation": "/nix/store/s412w4wfhyxjlb3m8syjxmd1y0a7fsqr-curl-8.23.0.drv",
+      "description": "Command line tool for transferring files with URL syntax",
+      "install_id": "curl",
+      "license": "curl",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "curl-8.23.0",
+      "pname": "curl",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.659519Z",
       "stabilities": [
         "unstable"
       ],
@@ -173,89 +233,12 @@
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/h3gqkwm80m4q4hicnl7xzdv22w30fyw3-curl-8.23.0-bin",
-        "dev": "/nix/store/qvsj80f20gnbdqwsjh7ni0w0v0flrhii-curl-8.23.0-dev",
-        "devdoc": "/nix/store/smwvrraghym7r1b0fa2j9fxkyfmna884-curl-8.23.0-devdoc",
-        "man": "/nix/store/2r4gipiviycnp3dpgmz8sy7k9h9siq99-curl-8.23.0-man",
-        "out": "/nix/store/h60i6sraqy8ws2ny0fk4z0dmzfsl3y1a-curl-8.23.0"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "curl",
-      "broken": false,
-      "derivation": "/nix/store/gwp1bd4hjyh64m05vs645jbhmkv28xpc-curl-8.23.0.drv",
-      "description": "Command line tool for transferring files with URL syntax",
-      "install_id": "curl",
-      "license": "curl",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "name": "curl-8.23.0",
-      "pname": "curl",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:13:34.297744Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "8.23.0",
-      "outputs_to_install": [
-        "bin",
-        "bin",
-        "bin",
-        "man",
-        "man",
-        "man"
-      ],
-      "outputs": {
-        "bin": "/nix/store/ff0l1whvka07jcyc7sdgjlcp9q0nza10-curl-8.23.0-bin",
-        "debug": "/nix/store/pgm7lxma61nszx8nlqwdf7p53d4p9rjq-curl-8.23.0-debug",
-        "dev": "/nix/store/s1l42xl0mgki7g1vpmgak36jg8qcajh5-curl-8.23.0-dev",
-        "devdoc": "/nix/store/hcfrlm7q26iblyjyk3b3nv45ag6infzw-curl-8.23.0-devdoc",
-        "man": "/nix/store/ynm3hqsd1wkglln52jjm7yavd3nnyc4d-curl-8.23.0-man",
-        "out": "/nix/store/wlvrr34v3blb3gcfrw856007290qk69v-curl-8.23.0"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "curl",
-      "broken": false,
-      "derivation": "/nix/store/xm5cwbym8gxrmw4pfcm2x17g7gx8ljc6-curl-8.23.0.drv",
-      "description": "Command line tool for transferring files with URL syntax",
-      "install_id": "curl",
-      "license": "curl",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "name": "curl-8.23.0",
-      "pname": "curl",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:41:47.749726Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "8.23.0",
-      "outputs_to_install": [
-        "bin",
-        "bin",
-        "bin",
-        "man",
-        "man",
-        "man"
-      ],
-      "outputs": {
-        "bin": "/nix/store/qmjllrv5znaiy0bfj63160rxc8qs8nxl-curl-8.23.0-bin",
-        "debug": "/nix/store/wcpc7x5mkz7ndaarlamh2b8x0d4vvnvk-curl-8.23.0-debug",
-        "dev": "/nix/store/imzn428l8naqwvf7i740mrk318zqhjcv-curl-8.23.0-dev",
-        "devdoc": "/nix/store/mx5dvs4wsdxq0wss0p7gvjxjja2ndwm2-curl-8.23.0-devdoc",
-        "man": "/nix/store/zm4chb4vw2jl5410a4vfkyac2jc623d4-curl-8.23.0-man",
-        "out": "/nix/store/ykyk7ajsw31ybw4yq72pa4a6xp7jl3zs-curl-8.23.0"
+        "bin": "/nix/store/bx3rs81wwi6r6q8ygvs9jwdd6q24j2vd-curl-8.23.0-bin",
+        "debug": "/nix/store/pphj862qisa8ivm74la1bpy0f6n216iy-curl-8.23.0-debug",
+        "dev": "/nix/store/6847gya62rk340628g2xmr6a3xnvnd3s-curl-8.23.0-dev",
+        "devdoc": "/nix/store/qvq1b9jz6x0rylsa5nr9nyr2v97sqa10-curl-8.23.0-devdoc",
+        "man": "/nix/store/gdkss5bfigw6xd1xqm8i8ycqrba81yca-curl-8.23.0-man",
+        "out": "/nix/store/2lqi7mplj6pnns70jgc17wlx8smj20zn-curl-8.23.0"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -264,30 +247,28 @@
     {
       "attr_path": "git",
       "broken": false,
-      "derivation": "/nix/store/7d07i3j51va1aisq6s5hg86qqvl72p96-git-2.56.0.drv",
+      "derivation": "/nix/store/c3vwvcban5y9kkyyh5b365d183hgl5sy-git-2.56.1.drv",
       "description": "Distributed version control system",
       "install_id": "git",
       "license": "GPL-2.0-only",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "name": "git-2.56.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "git-2.56.1",
       "pname": "git",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T05:47:30.544722Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.216346Z",
       "stabilities": [
         "unstable"
       ],
       "unfree": false,
-      "version": "2.56.0",
+      "version": "2.56.1",
       "outputs_to_install": [
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "doc": "/nix/store/891py8svml38cqvi5i0wyf99i8mjza53-git-2.56.0-doc",
-        "out": "/nix/store/5gpqd5y6g8wav4sgry5i9qmp0kwnnwby-git-2.56.0"
+        "doc": "/nix/store/w7qxn664ap2y56pms2xcj332dg0y74zm-git-2.56.1-doc",
+        "out": "/nix/store/vcnhc7pqcfswxbj5frwr24nvaqxj5hfz-git-2.56.1"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -296,31 +277,29 @@
     {
       "attr_path": "git",
       "broken": false,
-      "derivation": "/nix/store/iand8pd9w36ljv62wxd3zwrbqg9qrmkf-git-2.56.0.drv",
+      "derivation": "/nix/store/93r7f2rra0h38rxzl6jkkqfsb7qm0nnk-git-2.56.1.drv",
       "description": "Distributed version control system",
       "install_id": "git",
       "license": "GPL-2.0-only",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "name": "git-2.56.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "git-2.56.1",
       "pname": "git",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:13:34.313071Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.225587Z",
       "stabilities": [
         "unstable"
       ],
       "unfree": false,
-      "version": "2.56.0",
+      "version": "2.56.1",
       "outputs_to_install": [
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/9lkhd1zvai0mw02aykjqbi730swwx9qd-git-2.56.0-debug",
-        "doc": "/nix/store/4h2hxpgirh65k9951jk7w7kw5hsrfvcb-git-2.56.0-doc",
-        "out": "/nix/store/6043wra24xi7fhdrw8rg204v31s39nd5-git-2.56.0"
+        "debug": "/nix/store/sw4h34m9008bmihcqp327dvk26602zis-git-2.56.1-debug",
+        "doc": "/nix/store/jhzdghsggwln76r285w3h0ikhycazfxr-git-2.56.1-doc",
+        "out": "/nix/store/vbkvb88ygr02zxmgzpgjn4bg66kn214b-git-2.56.1"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -329,31 +308,29 @@
     {
       "attr_path": "git",
       "broken": false,
-      "derivation": "/nix/store/cfgwdl4al3s9jn1x1yb40qbyhvpnjzm6-git-2.56.0.drv",
+      "derivation": "/nix/store/7nm7mxncn22lvmdr38irhx469x171x45-git-2.56.1.drv",
       "description": "Distributed version control system",
       "install_id": "git",
       "license": "GPL-2.0-only",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "name": "git-2.56.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "git-2.56.1",
       "pname": "git",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:41:47.782202Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.674524Z",
       "stabilities": [
         "unstable"
       ],
       "unfree": false,
-      "version": "2.56.0",
+      "version": "2.56.1",
       "outputs_to_install": [
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/qlbskmnhjz3p6f2iwf5h59r7v8d7dpm6-git-2.56.0-debug",
-        "doc": "/nix/store/5a7dj71qa2r7k303v4f4j6b6kcdf1mff-git-2.56.0-doc",
-        "out": "/nix/store/i2m3w4ly2w6grrmk1j59rb7zp09bssia-git-2.56.0"
+        "debug": "/nix/store/9xzfp7xzzy9s7c9vg69svbwxkfg2pdl6-git-2.56.1-debug",
+        "doc": "/nix/store/1r7c6zfazg49zsr9ydc1ci00y02ajam8-git-2.56.1-doc",
+        "out": "/nix/store/j0vn7d8954pp81bykljvav4vnd4mlwfd-git-2.56.1"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -362,17 +339,17 @@
     {
       "attr_path": "gnupg",
       "broken": false,
-      "derivation": "/nix/store/vffzpxvy426gz4i9636gh7qx530hmigb-gnupg-2.4.9.drv",
+      "derivation": "/nix/store/k3ja01a5a5ama0ihl9vk4ymszxhpgq0d-gnupg-2.4.9.drv",
       "description": "Modern release of the GNU Privacy Guard, a GPL OpenPGP implementation",
       "install_id": "gnupg",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "gnupg-2.4.9",
       "pname": "gnupg",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T05:47:30.546405Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.218080Z",
       "stabilities": [
         "unstable"
       ],
@@ -383,10 +360,10 @@
         "out"
       ],
       "outputs": {
-        "doc": "/nix/store/apppj2lz5gcgxxfimfaa3sj81xil1m5x-gnupg-2.4.9-doc",
-        "info": "/nix/store/bjyv349s7ijg1kx0kbbar900wfsnj458-gnupg-2.4.9-info",
-        "man": "/nix/store/39sic1y0w3gwdmqydi15fm6qgpcvmbnl-gnupg-2.4.9-man",
-        "out": "/nix/store/kjpb0cciamap2mvkixs230gv1s9c5p6l-gnupg-2.4.9"
+        "doc": "/nix/store/ksmqy49sidzais91bxqjnvrl5jzljspd-gnupg-2.4.9-doc",
+        "info": "/nix/store/wx1wkayhryw2m1azapwrpx059dxlh0m8-gnupg-2.4.9-info",
+        "man": "/nix/store/nc7vswh988n7r3gcqhl4shxrl3rgv9i7-gnupg-2.4.9-man",
+        "out": "/nix/store/h9jhjl0iydsdns99ax2kd7n7hkqhkn6c-gnupg-2.4.9"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -395,17 +372,50 @@
     {
       "attr_path": "gnupg",
       "broken": false,
-      "derivation": "/nix/store/1cfzdcrpml650bvkwd0j0fdvi55r5xs9-gnupg-2.4.9.drv",
+      "derivation": "/nix/store/gr7kxr4crakq2cfj43ygbaj720di0xcc-gnupg-2.4.9.drv",
       "description": "Modern release of the GNU Privacy Guard, a GPL OpenPGP implementation",
       "install_id": "gnupg",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "gnupg-2.4.9",
       "pname": "gnupg",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:13:34.324537Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.233135Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.4.9",
+      "outputs_to_install": [
+        "man",
+        "out"
+      ],
+      "outputs": {
+        "doc": "/nix/store/0f6ickw81ikx9y6kcnyxhjigj23lfszb-gnupg-2.4.9-doc",
+        "info": "/nix/store/7yv054v3c4s6vc3ay3a8p70m94x9aqh0-gnupg-2.4.9-info",
+        "man": "/nix/store/7nag3hw6ky007cn1n39m9zca276s6ls5-gnupg-2.4.9-man",
+        "out": "/nix/store/ljld73sphl1vy779b1z49lgx3h7hp8pb-gnupg-2.4.9"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "gnupg",
+      "broken": false,
+      "derivation": "/nix/store/dw5wdxlf558ql0b1zihs1k7ilnrnmkwy-gnupg-2.4.9.drv",
+      "description": "Modern release of the GNU Privacy Guard, a GPL OpenPGP implementation",
+      "install_id": "gnupg",
+      "license": "GPL-3.0-or-later",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "gnupg-2.4.9",
+      "pname": "gnupg",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.684155Z",
       "stabilities": [
         "unstable"
       ],
@@ -417,44 +427,10 @@
         "out"
       ],
       "outputs": {
-        "doc": "/nix/store/cjnigrn40b0imhcydjp0j5hmr48rng6f-gnupg-2.4.9-doc",
-        "info": "/nix/store/4fqpfmg1z7m2rahi3gr0jn0k1ic56mm2-gnupg-2.4.9-info",
-        "man": "/nix/store/7qxyqssjzia8gcpcm72iypk3mdbcxymh-gnupg-2.4.9-man",
-        "out": "/nix/store/ifc8zhbh7gl81qs462f72m1r23513af0-gnupg-2.4.9"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "gnupg",
-      "broken": false,
-      "derivation": "/nix/store/8b1nh0iwscsl3725al0kn6jylvsaphrs-gnupg-2.4.9.drv",
-      "description": "Modern release of the GNU Privacy Guard, a GPL OpenPGP implementation",
-      "install_id": "gnupg",
-      "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "name": "gnupg-2.4.9",
-      "pname": "gnupg",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:41:47.789917Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "2.4.9",
-      "outputs_to_install": [
-        "man",
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "doc": "/nix/store/m0mixyz3mxjpn11sf44g5y1h78d20a0w-gnupg-2.4.9-doc",
-        "info": "/nix/store/pxb7c7fz9gb4rgczwsl8b6lk960hlag2-gnupg-2.4.9-info",
-        "man": "/nix/store/64v783lip1344s6zf5nl13w79dhp88k2-gnupg-2.4.9-man",
-        "out": "/nix/store/4flxcqwjv24a6vn0aw3kijqp6l8y89lw-gnupg-2.4.9"
+        "doc": "/nix/store/0zq4lxf8zlvkldx4xknndnbn7sv6b0sx-gnupg-2.4.9-doc",
+        "info": "/nix/store/hzss42wh08a90v870d9xrrhnk0nxwz76-gnupg-2.4.9-info",
+        "man": "/nix/store/5kvmgp0l0879vp82nyr6xmsxl13m670l-gnupg-2.4.9-man",
+        "out": "/nix/store/03p8gr2kv22s5hdyki92qc5kvps7m4nx-gnupg-2.4.9"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -463,30 +439,28 @@
     {
       "attr_path": "gnused",
       "broken": false,
-      "derivation": "/nix/store/1xbk5j9kz81w8pz13i0w06i928pbmmr6-gnused-4.10.drv",
+      "derivation": "/nix/store/c1pppzl902rvvvgv35s8piq8shsxxyiq-gnused-4.10.drv",
       "description": "GNU sed, a batch stream editor",
       "install_id": "gnused",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "gnused-4.10",
       "pname": "gnused",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T05:47:30.546456Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.218127Z",
       "stabilities": [
         "unstable"
       ],
       "unfree": false,
       "version": "4.10",
       "outputs_to_install": [
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "info": "/nix/store/g0r1yrfkfhsam01bqqna7iy5yygfv81x-gnused-4.10-info",
-        "out": "/nix/store/dxykv8pfmdhv179ywb3likqa6jvwxkaz-gnused-4.10"
+        "info": "/nix/store/yrr5hfpl6m0c8qh20dbgl18vfrc93b1p-gnused-4.10-info",
+        "out": "/nix/store/ihn8rwff03cw4pcaq0dfm46l3s5akf7w-gnused-4.10"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -495,17 +469,17 @@
     {
       "attr_path": "gnused",
       "broken": false,
-      "derivation": "/nix/store/hq1wmkdzg47bi3fc83bqn1shg5j9byj2-gnused-4.10.drv",
+      "derivation": "/nix/store/7kj8snirc8sixnxsa4jpxnmr88slpixx-gnused-4.10.drv",
       "description": "GNU sed, a batch stream editor",
       "install_id": "gnused",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "gnused-4.10",
       "pname": "gnused",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:13:34.324602Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.233192Z",
       "stabilities": [
         "unstable"
       ],
@@ -513,13 +487,11 @@
       "version": "4.10",
       "outputs_to_install": [
         "out",
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "info": "/nix/store/60ly165aikcpsa4z405j8vj6w3psgkrr-gnused-4.10-info",
-        "out": "/nix/store/5yv04945c9sx22h47ckz4vl3jkjqnmcb-gnused-4.10"
+        "info": "/nix/store/8al3vq3awldasbvafp1n44q87v9fkkgp-gnused-4.10-info",
+        "out": "/nix/store/bx145wfrm0pw4rl3j5blc3l9v7nha2lj-gnused-4.10"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -528,17 +500,17 @@
     {
       "attr_path": "gnused",
       "broken": false,
-      "derivation": "/nix/store/1sdavh3a06cxw2fcn7z6d7i83nhrcb3n-gnused-4.10.drv",
+      "derivation": "/nix/store/3jkamdbnnfih7sa3622mhjlzsdz9a77l-gnused-4.10.drv",
       "description": "GNU sed, a batch stream editor",
       "install_id": "gnused",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "gnused-4.10",
       "pname": "gnused",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:41:47.789978Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.684218Z",
       "stabilities": [
         "unstable"
       ],
@@ -546,13 +518,11 @@
       "version": "4.10",
       "outputs_to_install": [
         "out",
-        "out",
-        "out",
         "out"
       ],
       "outputs": {
-        "info": "/nix/store/73q7vpnfv6g148mfkqqp5rnq3qxdq1vr-gnused-4.10-info",
-        "out": "/nix/store/x275j18p7dx6kv7vfj45saapbhbljia4-gnused-4.10"
+        "info": "/nix/store/00jqvj93fa6w098kcwjwzyqay3qm3ajy-gnused-4.10-info",
+        "out": "/nix/store/xk4m40bir79r77dpd4fhn07mqglby6mx-gnused-4.10"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -561,17 +531,17 @@
     {
       "attr_path": "jq",
       "broken": false,
-      "derivation": "/nix/store/0v0sjkmfcq0azsizx70mgd9hka5gjm4h-jq-1.8.2.drv",
+      "derivation": "/nix/store/51sk3j6bzchh2bh266xp7gwz8aqz93iy-jq-1.8.2.drv",
       "description": "Lightweight and flexible command-line JSON processor",
       "install_id": "jq",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "jq-1.8.2",
       "pname": "jq",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T05:47:30.645237Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.321259Z",
       "stabilities": [
         "unstable"
       ],
@@ -579,16 +549,14 @@
       "version": "1.8.2",
       "outputs_to_install": [
         "bin",
-        "bin",
-        "man",
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/lq43hfzpp8v2s9vwfrbhrx0grizymbd2-jq-1.8.2-bin",
-        "dev": "/nix/store/9iv19k0ns8mr91nrzyy64finyw45p0ws-jq-1.8.2-dev",
-        "doc": "/nix/store/y0jikij8mp03y1g31dsgxyb47zrka16h-jq-1.8.2-doc",
-        "man": "/nix/store/5ix3nvhgpy8lf2w5c3f0q77l7vjlw7q4-jq-1.8.2-man",
-        "out": "/nix/store/gncx3i2q7k2ysikaf884p8sjk8yxyq5s-jq-1.8.2"
+        "bin": "/nix/store/4g1ca31jj7b5ygn26av9w8xq9qsysxkj-jq-1.8.2-bin",
+        "dev": "/nix/store/1c32z9n6ar4sn5118hh5paqp4h35c69m-jq-1.8.2-dev",
+        "doc": "/nix/store/082vj02dc1nnb891xb5hfrshqr3d5qlj-jq-1.8.2-doc",
+        "man": "/nix/store/7m12xrrnkq1ys71l5fx4slw63bsajyn1-jq-1.8.2-man",
+        "out": "/nix/store/xqvjah3xpfzllx330rjk5xnd5s7ck9hy-jq-1.8.2"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -597,17 +565,17 @@
     {
       "attr_path": "jq",
       "broken": false,
-      "derivation": "/nix/store/vzni4qpnr01n0rlv5vbbmaxbnd04f151-jq-1.8.2.drv",
+      "derivation": "/nix/store/4zxizi5bs118hjn5aqfg6529m9vl71i9-jq-1.8.2.drv",
       "description": "Lightweight and flexible command-line JSON processor",
       "install_id": "jq",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "jq-1.8.2",
       "pname": "jq",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:13:34.403920Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.314867Z",
       "stabilities": [
         "unstable"
       ],
@@ -615,17 +583,14 @@
       "version": "1.8.2",
       "outputs_to_install": [
         "bin",
-        "bin",
-        "bin",
-        "man",
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/qg95y8670jagfas9d4aqpsd487clksfp-jq-1.8.2-bin",
-        "dev": "/nix/store/5pawx0dpw3z6qii582nzjic02464wpj3-jq-1.8.2-dev",
-        "doc": "/nix/store/kb4p0y32m501dgq4b89as9kiiv7r80ij-jq-1.8.2-doc",
-        "man": "/nix/store/dzbp7b5i16pyjsa2c9sx13vxahjh9nfq-jq-1.8.2-man",
-        "out": "/nix/store/nbijij12bkp02p00mmvgaxicpbhb7c1d-jq-1.8.2"
+        "bin": "/nix/store/k0y48526w5ay3gixa1xg592rdp33slb0-jq-1.8.2-bin",
+        "dev": "/nix/store/mjxim07qz28rv8hpciilc6pj0l6a3d2k-jq-1.8.2-dev",
+        "doc": "/nix/store/01hjf0rvd2szxhj1wfrcdgmm3rb720hc-jq-1.8.2-doc",
+        "man": "/nix/store/3608wlg7p0wyghrnkfs9bpa4jjh3rrlj-jq-1.8.2-man",
+        "out": "/nix/store/5gr4rwixf289rzmdrbmlcsawsidglvl3-jq-1.8.2"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -634,17 +599,17 @@
     {
       "attr_path": "jq",
       "broken": false,
-      "derivation": "/nix/store/8ydjymrq0hlzxz7c1h1r1qsa19iw8js6-jq-1.8.2.drv",
+      "derivation": "/nix/store/igm13jszbc9ccczs80hvd3ml0sliwab9-jq-1.8.2.drv",
       "description": "Lightweight and flexible command-line JSON processor",
       "install_id": "jq",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "jq-1.8.2",
       "pname": "jq",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:41:47.871004Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.848193Z",
       "stabilities": [
         "unstable"
       ],
@@ -653,16 +618,14 @@
       "outputs_to_install": [
         "bin",
         "bin",
-        "bin",
-        "man",
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/nh0wly5a1h79bfjgw46sly70ljdy1xkl-jq-1.8.2-bin",
-        "dev": "/nix/store/139n7kw6nx6k64k4lv9fgrvxdn4zb1ha-jq-1.8.2-dev",
-        "doc": "/nix/store/marqbp98z757v0w2gvs1xq1p1k3kmwmz-jq-1.8.2-doc",
-        "man": "/nix/store/00sg1s16cq6vld8sg6hy6q0kpxdgqzbg-jq-1.8.2-man",
-        "out": "/nix/store/i0j6x60pzdxn349nmi0flr2r35aygvkn-jq-1.8.2"
+        "bin": "/nix/store/0vvpq4547vfdln9nqsxvk8fmhvjl72np-jq-1.8.2-bin",
+        "dev": "/nix/store/gpkb9z51ci41yksnrwvc1324bg0cfvgp-jq-1.8.2-dev",
+        "doc": "/nix/store/bl47pyzdajqjqamx8wjxdzrxh4a28gvg-jq-1.8.2-doc",
+        "man": "/nix/store/p1dl3zwhpc4dc17x0zzzfv1cc8mx1ywm-jq-1.8.2-man",
+        "out": "/nix/store/0npvzld02rhg4b3fwyliggd8n2ibkxyn-jq-1.8.2"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -671,17 +634,51 @@
     {
       "attr_path": "xz",
       "broken": false,
-      "derivation": "/nix/store/l37a5vsfgbh2yav1h0pmk3aqc3x63agf-xz-5.8.4.drv",
+      "derivation": "/nix/store/q37ydsh2hr7fi5xq8kkgp38glr46wf5x-xz-5.8.4.drv",
       "description": "General-purpose data compression software, successor of LZMA",
       "install_id": "xz",
       "license": "[ GPL-2.0-or-later, LGPL-2.1-or-later ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "xz-5.8.4",
       "pname": "xz",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T05:47:31.055813Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.736707Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "5.8.4",
+      "outputs_to_install": [
+        "bin",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/kl6xpawic79z5dvyq7as0nbc8bg72zfr-xz-5.8.4-bin",
+        "dev": "/nix/store/30j6nac59md35r795rcs04v29jnppq86-xz-5.8.4-dev",
+        "doc": "/nix/store/gs98bxb3jvmxkplx2zkl8bg7h7z6rfx8-xz-5.8.4-doc",
+        "man": "/nix/store/fb1bfvjsmvivv6rq0zl26p935n73vi53-xz-5.8.4-man",
+        "out": "/nix/store/a77g15nxxsyn6d2q640drwyszpwa0n8a-xz-5.8.4"
+      },
+      "system": "aarch64-darwin",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "xz",
+      "broken": false,
+      "derivation": "/nix/store/0hrpavl9pc3f08l70mcidd37nsxmbr7h-xz-5.8.4.drv",
+      "description": "General-purpose data compression software, successor of LZMA",
+      "install_id": "xz",
+      "license": "[ GPL-2.0-or-later, LGPL-2.1-or-later ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "xz-5.8.4",
+      "pname": "xz",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.632452Z",
       "stabilities": [
         "unstable"
       ],
@@ -693,48 +690,11 @@
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/s1yvjiv8i4p446af349fz519rpdipq8m-xz-5.8.4-bin",
-        "dev": "/nix/store/igwzir1sim4d6bjbap3g1bkinmy2x7rl-xz-5.8.4-dev",
-        "doc": "/nix/store/ii7fdgl4560h1hchkqvzb51rj1h2yx97-xz-5.8.4-doc",
-        "man": "/nix/store/daa79qglsrczg1gsa8b9ph2n9plbvgwl-xz-5.8.4-man",
-        "out": "/nix/store/i1jf78p6dnca3zpk26ldljwir9wmb32l-xz-5.8.4"
-      },
-      "system": "aarch64-darwin",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "xz",
-      "broken": false,
-      "derivation": "/nix/store/jksdc1lfxsxd2ysxw9p0mpx57y86y97s-xz-5.8.4.drv",
-      "description": "General-purpose data compression software, successor of LZMA",
-      "install_id": "xz",
-      "license": "[ GPL-2.0-or-later, LGPL-2.1-or-later ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "name": "xz-5.8.4",
-      "pname": "xz",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:13:34.806263Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "5.8.4",
-      "outputs_to_install": [
-        "bin",
-        "bin",
-        "bin",
-        "man",
-        "man"
-      ],
-      "outputs": {
-        "bin": "/nix/store/qzazz9irkqlkpbj3dcsbdgcdyv02yw1f-xz-5.8.4-bin",
-        "dev": "/nix/store/3580z5y5bsv6xrswnp5q9b50cljy5dfv-xz-5.8.4-dev",
-        "doc": "/nix/store/89c40ab3pwijbldchgfwi9gss9xp08b7-xz-5.8.4-doc",
-        "man": "/nix/store/v1yfh0wdcijpc2vmhk4yp8b8pvivdpqj-xz-5.8.4-man",
-        "out": "/nix/store/4cfiirzwpv2g6nnmkd4k98frdynzb7nb-xz-5.8.4"
+        "bin": "/nix/store/bwx9adyb1wnx5k4ir50jna7f86nk20xc-xz-5.8.4-bin",
+        "dev": "/nix/store/rykwnpd8llrcdk7hjqzl5b2kx5fsp8ig-xz-5.8.4-dev",
+        "doc": "/nix/store/l58rhr7gm2m9a5vphg09lq2631d16cym-xz-5.8.4-doc",
+        "man": "/nix/store/4d0578dpz1ancpq0khc9bvh6lmi1jb37-xz-5.8.4-man",
+        "out": "/nix/store/2g0x1888rirw32hwnla2shi3g1qjw0ha-xz-5.8.4"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -743,17 +703,17 @@
     {
       "attr_path": "xz",
       "broken": false,
-      "derivation": "/nix/store/imndpx613lwn8x382y1vvxwmvd46avr5-xz-5.8.4.drv",
+      "derivation": "/nix/store/lywxl89wi2pw3f7lm7d6l4syazx955jj-xz-5.8.4.drv",
       "description": "General-purpose data compression software, successor of LZMA",
       "install_id": "xz",
       "license": "[ GPL-2.0-or-later, LGPL-2.1-or-later ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
       "name": "xz-5.8.4",
       "pname": "xz",
-      "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
-      "rev_count": 1125864,
-      "rev_date": "2026-11-21T04:16:29Z",
-      "scrape_date": "2026-11-22T06:41:48.159620Z",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:38.146502Z",
       "stabilities": [
         "unstable"
       ],
@@ -762,16 +722,14 @@
       "outputs_to_install": [
         "bin",
         "bin",
-        "bin",
-        "man",
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/6mm66zaj29q72pcax4xhzgh4vwp6qy0y-xz-5.8.4-bin",
-        "dev": "/nix/store/dmj9dfzvp5ck21n0d626y3vz35s9gzik-xz-5.8.4-dev",
-        "doc": "/nix/store/yfvz9jfjp5l5x4pyawg53vh78aqjdbyz-xz-5.8.4-doc",
-        "man": "/nix/store/qkq4pc2dzhv5xpv8fim9y5r7x6p1pdf5-xz-5.8.4-man",
-        "out": "/nix/store/5n1qsd423q10dlscj3k4np04imfv4nm2-xz-5.8.4"
+        "bin": "/nix/store/i9s93672l2rbsbrwv4qn8dxb29vakc0m-xz-5.8.4-bin",
+        "dev": "/nix/store/sb7q2k8nrwpdqmpjcmwdq7lzgz86q0d8-xz-5.8.4-dev",
+        "doc": "/nix/store/4x10j89k0g75zacc43k0snd34wph3na0-xz-5.8.4-doc",
+        "man": "/nix/store/cl4261n4f3yigy3xk1a7192xg9fpbz4c-xz-5.8.4-man",
+        "out": "/nix/store/c8gzfzrcv7ydjj3lwhyai2v0r6rv7j76-xz-5.8.4"
       },
       "system": "x86_64-linux",
       "group": "toplevel",

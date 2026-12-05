@@ -3,7 +3,7 @@
 # Copyright (c) 2026 James Bayer. MIT License; see LICENSE.
 set -euo pipefail
 
-VERSION="0.3.3"
+VERSION="0.4.0"
 
 usage() {
   cat <<'EOF'
@@ -30,10 +30,12 @@ Environment:
   FLOX_AUDIT_GPG_KEYS    Public signing keys you trust for step 7, as one or
                          more files separated by ':'. Get each project's key
                          from its own website. Without this, step 7 looks the
-                         key up online and says how far it can be trusted.
+                         key up online and says where it came from.
   FLOX_AUDIT_KNOWN_KEYS  Where step 7 remembers each project's signing key
                          (default ~/.config/flox-audit/known-keys).
   FLOX_AUDIT_EXTRA_KEYS  Extra Nix signing keys to trust in step 3.
+  GITHUB_TOKEN           Used for GitHub API lookups in step 7 when the GitHub
+                         CLI (gh) isn't logged in.
 
 Examples:
   flox audit jq
@@ -49,12 +51,11 @@ nixx() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
 
 # ---------- output ----------
 KEY_FETCH=${KEY_FETCH:-1}
-PASSED=0; WEAK=0; FAILED=0; NOTCHK=0; CANT=0; CUR=""; SUMMARY=()
+PASSED=0; FAILED=0; NOTCHK=0; CANT=0; CUR=""; SUMMARY=()
 line()   { local tag=$1 first=$2; shift 2
            printf '   %-12s %s\n' "$tag" "$first"
            local l; for l in "$@"; do printf '   %-12s %s\n' "" "$l"; done; }
 pass()   { PASSED=$((PASSED + 1)); line "PASS" "$@"; }
-weakpass() { PASSED=$((PASSED + 1)); WEAK=$((WEAK + 1)); line "PASS (weak)" "$@"; SUMMARY+=("PASS (weak)   $CUR. $1"); }
 fail()   { FAILED=$((FAILED + 1)); line "FAIL" "$@"; SUMMARY+=("FAIL          $CUR. $1"); }
 notchk() { NOTCHK=$((NOTCHK + 1)); line "NOT CHECKED" "$@"; SUMMARY+=("NOT CHECKED   $CUR. $1"); }
 cant()   { CANT=$((CANT + 1)); line "CAN'T CHECK" "$@"; SUMMARY+=("CAN'T CHECK   $CUR. $1"); }
@@ -176,7 +177,7 @@ fetch_key() {
   local repo k
   repo=$(github_release_repo "$url")
   if [ -n "$repo" ]; then
-    for k in $(curl -sf --max-time 20 "https://api.github.com/repos/$repo/contents/sig" 2>/dev/null \
+    for k in $(gh_get "repos/$repo/contents/sig" \
                | jq -r '.[]? | select(.type=="file") | .name | select(test("\\.(key|asc|gpg|pub)$"))' 2>/dev/null); do
       if curl -sfL --max-time 20 -o "$t" "https://raw.githubusercontent.com/$repo/HEAD/sig/$k" 2>/dev/null \
          && key_has_fpr "$t" "$fpr"; then
@@ -284,13 +285,92 @@ check_user_keys() {
   done
 }
 
-# step7 <project> <comma-separated urls> <local source file> <forge:true|false> <flat|recursive>
+# ---------- the nixpkgs record ----------
+# GitHub API GET. Uses gh or GITHUB_TOKEN when available (GitHub allows only
+# 60 requests an hour without a login).
+GH_MODE=""
+gh_get() {
+  if [ -z "$GH_MODE" ]; then
+    if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then GH_MODE=gh
+    elif [ -n "${GITHUB_TOKEN:-}" ]; then GH_MODE=token
+    else GH_MODE=anon; fi
+  fi
+  case "$GH_MODE" in
+    gh)    gh api "$1" 2>/dev/null && return 0 ;;
+    token) curl -sf --max-time 20 -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/$1" 2>/dev/null && return 0 ;;
+  esac
+  curl -sf --max-time 20 "https://api.github.com/$1" 2>/dev/null
+}
+
+# When did nixpkgs first record this source hash? Walks the history of the
+# recipe file up to the pinned commit. Prints "<exact|atleast> <commit> <date>":
+# "exact" when the commit that added the hash was found, "atleast" when the
+# hash is in the oldest commit looked at (the file may have moved).
+nixpkgs_first_record() {
+  local repo=$1 rev=$2 path=$3 hash=$4 f d list n lo hi mid
+  local -a forms=("${hash#*-}") shas=() dates=()
+  for f in nix32 base16; do
+    f=$(nixx hash convert --to "$f" "$hash" 2>/dev/null) && forms+=("$f")
+  done
+  list=$(gh_get "repos/$repo/commits?path=$path&sha=$rev&per_page=100" \
+         | jq -r '.[]? | "\(.sha) \(.commit.committer.date)"' 2>/dev/null) || return 1
+  [ -n "$list" ] || return 1
+  while read -r f d; do shas+=("$f"); dates+=("$d"); done <<<"$list"
+  n=${#shas[@]}
+  has_hash() {
+    local t x
+    t=$(curl -sf --max-time 20 "https://raw.githubusercontent.com/$repo/${shas[$1]}/$path" 2>/dev/null) || return 1
+    for x in "${forms[@]}"; do grep -qF -- "$x" <<<"$t" && return 0; done
+    return 1
+  }
+  has_hash 0 || return 1
+  hi=$((n - 1))
+  if has_hash "$hi"; then echo "atleast ${shas[$hi]} ${dates[$hi]}"; return 0; fi
+  # Commits are newest first, and the ones with the hash come first.
+  lo=0
+  while [ $((hi - lo)) -gt 1 ]; do
+    mid=$(((lo + hi) / 2))
+    if has_hash "$mid"; then lo=$mid; else hi=$mid; fi
+  done
+  echo "exact ${shas[$lo]} ${dates[$lo]}"
+}
+
+# When the project published the release, for GitHub releases and tags.
+release_date() {
+  local url=$1 repo tag p
+  case "$url" in
+    https://github.com/*/*/releases/download/*)
+      repo=$(github_release_repo "$url"); tag=${url#*/releases/download/}; tag=${tag%%/*} ;;
+    https://github.com/*/*/archive/*)
+      p=${url#https://github.com/}; repo=$(cut -d/ -f1-2 <<<"$p")
+      tag=${p#*/archive/}; tag=${tag#refs/tags/}; tag=${tag%.tar.gz}; tag=${tag%.zip} ;;
+    *) return 1 ;;
+  esac
+  gh_get "repos/$repo/releases/tags/$tag" | jq -r '.published_at // empty' 2>/dev/null
+}
+
+# "8 hours after the jq project released it", from two ISO dates.
+gap_text() {
+  local project=$1 a b s n
+  a=$(date -u -d "$2" +%s 2>/dev/null) && b=$(date -u -d "$3" +%s 2>/dev/null) || return 1
+  s=$((b - a)); [ "$s" -ge 0 ] || return 1
+  if [ "$s" -lt 3600 ]; then echo "within an hour of the $project project releasing it"; return; fi
+  if [ "$s" -lt 172800 ]; then n=$((s / 3600)); [ "$n" = 1 ] && echo "1 hour after the $project project released it" \
+                                                  || echo "$n hours after the $project project released it"; return; fi
+  echo "$((s / 86400)) days after the $project project released it"
+}
+
+# Wrap <text> to <width>, starting lines with <first> and then <rest>.
+wrap() {
+  local width=$1 first=$2 rest=$3 text=$4 l p=$2
+  while IFS= read -r l; do printf '%s%s\n' "$p" "${l% }"; p=$rest; done < <(fold -s -w "$width" <<<"$text")
+}
+
+# step7 <project> <urls> <local source> <forge:true|false> <flat|recursive>
+#       <source hash> <nixpkgs repo> <nixpkgs rev> <rev date> <recipe file> <still matches:true|false>
 step7() {
-  local project=$1 urls=$2 src=$3 forge=$4 mode=$5
-  step 7 "Did the $project project publish this exact source code?"
-  info "Step 6 showed the source hasn't changed since the recipe was written. This step" \
-       "checks it against what the $project project released, which also catches a recipe" \
-       "that recorded the wrong file to begin with."
+  local project=$1 urls=$2 src=$3 forge=$4 mode=$5 hash=$6 nrepo=$7 nrev=$8 nrevdate=$9 recipe=${10} same=${11}
+  step 7 "Do independent records agree on this source?"
   local keywarn=""
   if [ -n "${FLOX_AUDIT_GPG_KEYS:-}" ] && command -v gpg >/dev/null; then
     keywarn=$(check_user_keys)
@@ -299,51 +379,93 @@ step7() {
     done <<<"$keywarn"
   fi
 
-  if [ "$forge" = true ]; then
-    cant "The source is an archive GitHub generated, not a file the $project project published." \
-         "GitHub (or a similar site) builds these archives automatically from a git tag, so the" \
-         "project never published these exact bytes and there's nothing from them to compare" \
-         "with. Checking the git tag's signature would be the next step."
-    return
-  fi
-  if [ "$mode" != flat ] || [ ! -f "$src" ]; then
-    cant "The source isn't a single downloaded file." \
-         "There's no published fingerprint or signature that could match it."
-    return
-  fi
-
-  local u url="" tmp
+  local u url=""
   IFS=',' read -r -a ulist <<<"$urls"
   for u in "${ulist[@]}"; do
     u=$(resolve_url "$u")
     case "$u" in https://*|http://*) url=$u; break ;; esac
   done
-  if [ -z "$url" ]; then
-    cant "flox audit can't look up signatures for this download site." \
-         "The recipe downloads from a mirror network: ${ulist[0]}"
-    return
+
+  # The project's own evidence: one agreeing source (agree) and/or notes.
+  local agree="" thing=file
+  local -a notes=()
+  [ "$mode" = flat ] || thing=source
+
+  if [ "$forge" = true ]; then
+    local host=${url#*://}; host=${host%%/*}
+    case "$host" in github.com) host=GitHub ;; gitlab.com) host=GitLab ;; codeberg.org) host=Codeberg ;; "") host="the code host" ;; esac
+    notes+=("The source is an archive $host generates from the code, so the $project project has no file of its own to compare with.")
+  elif [ "$mode" != flat ] || [ ! -f "$src" ]; then
+    notes+=("The source is unpacked, so there's no single file to compare with the $project project's signature or checksum.")
+  elif [ -z "$url" ]; then
+    notes+=("flox audit can't look for the $project project's signature on this download site (${ulist[0]}).")
+  else
+    project_evidence || return 0
   fi
 
+  # The nixpkgs record.
+  local rec kind csha cdate when gap="" rel
+  if [ -n "$recipe" ] && rec=$(nixpkgs_first_record "$nrepo" "$nrev" "$recipe" "$hash") && [ -n "$rec" ]; then
+    read -r kind csha cdate <<<"$rec"
+    if [ "$kind" = exact ]; then
+      rel=$(release_date "$url" || true)
+      [ -n "$rel" ] && gap=$(gap_text "$project" "$rel" "$cdate" || true)
+      when="nixpkgs recorded this exact $thing on ${cdate%%T*} (commit ${csha:0:12})${gap:+, $gap}"
+    else
+      when="nixpkgs has recorded this exact $thing since at least ${cdate%%T*} (commit ${csha:0:12})"
+    fi
+  else
+    if [ -n "$nrevdate" ]; then
+      when="nixpkgs has recorded this exact $thing since at least $nrevdate (the nixpkgs commit your lockfile pins)"
+    else
+      when="nixpkgs has recorded this exact $thing since the nixpkgs commit your lockfile pins"
+    fi
+  fi
+
+  local -a out=()
+  local n
+  if [ "$same" = true ]; then
+    if [ -n "$agree" ]; then
+      out+=("Yes, two independent sources agree:")
+      while IFS= read -r n; do out+=("$n"); done < <(wrap 72 "- " "  " "$when, and today's download still matches.")
+      while IFS= read -r n; do out+=("$n"); done < <(wrap 72 "- " "  " "$agree")
+    else
+      while IFS= read -r n; do out+=("$n"); done < <(wrap 74 "" "" "Yes. $when, and today's download still matches.")
+    fi
+    for n in ${notes[@]+"${notes[@]}"}; do
+      while IFS= read -r l; do out+=("$l"); done < <(wrap 74 "" "" "$n")
+    done
+    pass "${out[@]}"
+  else
+    out+=("No. Today's download doesn't match what nixpkgs recorded (see step 6).")
+    while IFS= read -r n; do out+=("$n"); done < <(wrap 74 "" "" "${when/nixpkgs/For reference, nixpkgs}.")
+    [ -n "$agree" ] && while IFS= read -r n; do out+=("$n"); done < <(wrap 74 "" "" \
+      "$agree The file nixpkgs recorded is the one the $project project released, so the file on the server has changed since.")
+    fail "${out[@]}"
+  fi
+}
+
+# Look at what the project published next to the download, and check it
+# against the recorded source. Sets agree and notes in step7. Returns 1 after
+# reporting a FAIL itself (a signature, checksum or key that doesn't match).
+project_evidence() {
+  local tmp dir=${url%/*} file=${url##*/} base=${url##*/}
   tmp=$(mktemp -d)
-  local dir=${url%/*} file=${url##*/} base=${url##*/}
   base=${base%.gz}; base=${base%.xz}; base=${base%.bz2}; base=${base%.zst}
   local sha256 sha512
   sha256=$(sha256sum "$src" | cut -d' ' -f1)
   sha512=$(sha512sum "$src" | cut -d' ' -f1)
 
-  # What the project published next to the download.
-  local sig="" sigurl="" signsum="" signsumurl="" sums="" sumsurl="" rawsign="" rawsignurl=""
-  local c
+  local sig="" sigurl="" signsum="" signsumurl="" sums="" sumsurl="" rawsign="" rawsignurl="" c
   for c in "$url.asc" "$url.sig"; do
     fetch_side "$c" "$tmp/sig" && { sig=$tmp/sig; sigurl=$c; break; }
   done
   # Some projects keep release signatures in a sig/ folder of their GitHub
   # repository instead of attaching them to the release (jq: sig/v1.8.2/).
-  local repo tag
+  local repo tag ver
   repo=$(github_release_repo "$url")
   if [ -z "$sig" ] && [ -n "$repo" ]; then
-    tag=${url#*/releases/download/}; tag=${tag%%/*}
-    local ver=$tag
+    tag=${url#*/releases/download/}; tag=${tag%%/*}; ver=$tag
     while [ -n "$ver" ] && [[ $ver != [0-9]* ]]; do ver=${ver#?}; done
     for c in "sig/$tag/$file.asc" ${ver:+"sig/v$ver/$file.asc"} ${ver:+"sig/$ver/$file.asc"}; do
       fetch_side "https://raw.githubusercontent.com/$repo/HEAD/$c" "$tmp/sig" \
@@ -364,21 +486,18 @@ step7() {
   [ -z "$signedwhat" ] && [ -n "$signsum" ] && { signedwhat="sums"; signedurl=$signsumurl; signedfile=$signsum; }
   [ -z "$signedwhat" ] && [ -n "$rawsign" ] && { signedwhat="raw"; signedurl=$rawsignurl; signedfile=$rawsign; }
 
-  # Check the signature with the given keys. Sets r.
   verify_with() {
     case "$signedwhat" in
       file) r=$(gpg_check "$1" "$sig" "$src") ;;
       sums) r=$(gpg_check "$1" "$signsum")
-            if [[ $r == GOOD* ]] && ! grep -qi -e "$sha256" -e "$sha512" "$signsum"; then
-              r="NOTLISTED"
-            fi ;;
+            if [[ $r == GOOD* ]] && ! grep -qi -e "$sha256" -e "$sha512" "$signsum"; then r="NOTLISTED"; fi ;;
       raw)  if xz -dc "$src" >"$tmp/raw" 2>/dev/null || gzip -dc "$src" >"$tmp/raw" 2>/dev/null; then
               r=$(gpg_check "$1" "$rawsign" "$tmp/raw")
             else r=ERROR; fi ;;
     esac
   }
 
-  # 1. A signature: check it with your keys first, then with a key found online.
+  # A signature: check it with your keys first, then with a key found online.
   local how="" from="" strength="" issuer="" wkd=""
   if [ -n "$signedwhat" ] && command -v gpg >/dev/null; then
     if [ -n "${FLOX_AUDIT_GPG_KEYS:-}" ]; then
@@ -405,18 +524,18 @@ step7() {
   fi
 
   if [[ $r == BAD ]]; then
-    fail "The $project project's signature does NOT match this source." \
+    fail "No. The $project project's signature does NOT match this source." \
          "The file differs from what the project signed. Signature: $signedurl"
-    rm -rf "$tmp"; return
+    rm -rf "$tmp"; return 1
   fi
   if [[ $r == NOTLISTED ]]; then
-    fail "The $project project's signed checksum list doesn't include this source." \
+    fail "No. The $project project's signed checksum list doesn't include this source." \
          "List: $signedurl"
-    rm -rf "$tmp"; return
+    rm -rf "$tmp"; return 1
   fi
   if [[ $r == GOOD* ]]; then
-    local rest=${r#GOOD } sfpr pfpr name pin pinned pindate
-    sfpr=${rest%% *}; rest=${rest#* }; pfpr=${rest%% *}; name=${rest#* }
+    local rest=${r#GOOD } pfpr name pin pinned pindate seen
+    rest=${rest#* }; pfpr=${rest%% *}; name=${rest#* }
     [ "$name" = "$pfpr" ] && name=""
     pin=$(pin_get "$project"); pinned=${pin%% *}; pindate=${pin#"$pinned"}; pindate=${pindate# }
     if [ -n "$pinned" ] && [ "$pinned" != "$pfpr" ]; then
@@ -426,124 +545,48 @@ step7() {
            "This can be a planned key change or a sign of tampering. Check the project's" \
            "announcements, then remove the old line from $(known_keys_file) if it's expected." \
            "Signature: $signedurl"
-      rm -rf "$tmp"; return
+      rm -rf "$tmp"; return 1
     fi
-    local -a seen
-    if [ -n "$pinned" ]; then
-      seen=("Same key as on an earlier run${pindate:+ ($pindate)}, so it hasn't been"
-            "  swapped since then.")
-    else
-      seen=("First time flox audit has seen the $project project's key. Later runs"
-            "  will flag it if the key changes.")
-      pin_save "$project" "$pfpr"
-    fi
-    local signer="Signed by: ${name:-unknown name} (key $(short_fpr "$pfpr"))"
-    # fetch_key's "<name>|<location>|<owner>" (kind already split off).
-    local kname=${from%%|*} rest2=${from#*|} kloc kowner
-    kloc=${rest2%%|*}; kowner=${rest2#*|}
-    local -a body=()
-    if [ "$how" = yours ]; then
-      body=("Yes. The $project project signed this source, using a key you supplied."
-            "$signer"
-            "You got this key yourself, so someone who took over the download site"
-            "couldn't have swapped it, as long as you got it through a channel they"
-            "don't control.")
-    elif [ "$strength" = separate ]; then
-      body=("Yes. The $project project signed this source, using a key from a keyring kept"
-            "separately from the download server."
-            "$signer"
-            "Key source: $kname"
-            "  ($kloc)"
-            "Protects against: someone who takes over the download server. They would"
-            "  also need to change the keyring, which $kowner's admins keep separately."
-            "Doesn't protect against: someone who controls $kowner itself.")
-    elif [ "$strength" = sameserver ]; then
-      body=("Yes. The $project project signed this source, using a key from"
-            "$kname."
-            "$signer"
-            "Key source: $kloc"
-            "Protects against: changes on mirrors or during download, and a release"
-            "  signed by someone $kowner hasn't listed as a maintainer."
-            "Doesn't protect against: someone who takes over ${kloc%%/*}. The keyring"
-            "  is on the same server as the download, so they could replace both.")
-    elif [ "$strength" = samerepo ]; then
-      body=("Yes. The $project project signed this source, using a key from the project's"
-            "own repository."
-            "$signer"
-            "Key source: $kloc"
-            "Protects against: changes on mirrors or during download."
-            "Doesn't protect against: someone who takes over the $kowner."
-            "  The key, the signature and the download are all there, so they could"
-            "  replace all three.")
-    elif [ -n "$wkd" ]; then
-      body=("Yes. The $project project signed this source, using a key the signer publishes"
-            "on their own domain."
-            "$signer"
-            "Key source: $kloc, and the same key is published at"
-            "  $wkd (the signer's email domain)"
-            "Protects against: someone who takes over only the download site, or who"
-            "  uploads a fake key to a public directory."
-            "Doesn't protect against: someone who controls $wkd.")
-    fi
-    if [ ${#body[@]} -gt 0 ]; then
-      pass "${body[@]}" "${seen[@]}" "Key fingerprint: $pfpr" "Signature: $signedurl"
-    else
-      weakpass "The source is signed by \"${name:-unknown name}\", but nobody vouches for the key." \
-               "Key source: $kloc, where anyone can upload a key under any name." \
-               "Shows: the file hasn't changed since it was signed." \
-               "Doesn't show: that the $project project made the signature." \
-               "${seen[@]}" \
-               "To check it properly, get the key from the project and run again with" \
-               "  FLOX_AUDIT_GPG_KEYS=/path/to/key.asc" \
-               "Key fingerprint: $pfpr" "Signature: $signedurl"
-    fi
-    rm -rf "$tmp"; return
-  fi
-
-  # 2. A checksum file on the same server: a weaker check.
-  if [ -n "$sums" ]; then
-    if grep -qi -e "$sha256" -e "$sha512" "$sums"; then
-      pass "Yes, by a weaker check: the source matches the checksum the $project project posted" \
-           "next to the download." \
-           "Checksum: $sumsurl" \
-           "Protects against: download and packaging mistakes." \
-           "Doesn't protect against: anyone who could change the download. They could" \
-           "  change this checksum too."
-    elif grep -q -- "$file" "$sums"; then
-      fail "The checksum the $project project posted does NOT match this source." \
-           "Checksum for $file: $sumsurl"
-    else
-      notchk "The $project project's checksum file doesn't list this source." \
-             "Checksum: $sumsurl"
-    fi
-    if [ -n "$signedwhat" ]; then
-      info "" "The project also signed this release, but flox audit couldn't find its key." \
-           "To check the signature as well, get the $project project's key from its own" \
-           "website and run again with FLOX_AUDIT_GPG_KEYS=/path/to/key.asc. Signature: $signedurl"
-    fi
-    rm -rf "$tmp"; return
-  fi
-
-  # 3. A signature, but no key to check it with.
-  if [ -n "$signedwhat" ]; then
-    local why="flox audit couldn't find its signing key online."
-    [ "$KEY_FETCH" = 1 ] || why="Looking up keys online is turned off (--no-key-fetch)."
+    if [ -n "$pinned" ]; then seen="same key as on ${pindate:-an earlier run}"
+    else seen="first time flox audit has seen this key"; pin_save "$project" "$pfpr"; fi
+    local kname=${from%%|*}
+    local rest2=${from#*|}; local kloc=${rest2%%|*}
+    case "$how:$strength" in
+      yours:*)          agree="The $project project's signature matches (key you supplied; $seen)." ;;
+      found:separate)   agree="The $project project's signature matches (key from $kname, kept separately from the downloads; $seen)." ;;
+      found:sameserver) agree="The $project project's signature matches (key from $kname; $seen)." ;;
+      found:samerepo)   agree="The $project project's signature matches (key from the project's GitHub repository; $seen)." ;;
+      *) if [ -n "$wkd" ]; then
+           agree="The $project project's signature matches (key the signer also publishes on $wkd; $seen)."
+         else
+           notes+=("The $project project also signed it, but its key was only found in a public key directory, so the signature can't confirm who signed it.")
+         fi ;;
+    esac
+  elif [ -n "$signedwhat" ]; then
+    local why="its key wasn't found online"
+    [ "$KEY_FETCH" = 1 ] || why="looking up keys online is turned off (--no-key-fetch)"
     if [ "$KEY_FETCH" = 1 ] && command -v gpg >/dev/null && [ -z "$(sig_issuer_fpr "$signedfile")" ]; then
-      why="The signature names only a short key ID, which isn't safe to look up."
+      why="the signature names only a short key ID, which isn't safe to look up"
     fi
-    command -v gpg >/dev/null || why="gpg isn't installed."
-    notchk "The $project project signed this release, but the signature couldn't be checked." \
-           "$why" \
-           "Get the project's signing key from its own website, then run again with" \
-           "FLOX_AUDIT_GPG_KEYS=/path/to/key.asc. Signature: $signedurl"
-    rm -rf "$tmp"; return
+    command -v gpg >/dev/null || why="gpg isn't installed"
+    notes+=("The $project project also signed it, but flox audit couldn't check the signature: $why.")
   fi
 
-  # 4. Nothing published.
-  cant "The $project project didn't publish a checksum or signature next to the download." \
-       "To check by hand, compare this fingerprint with anything the project publishes" \
-       "elsewhere: sha256 $sha256"
-  rm -rf "$tmp"
+  # A checksum file next to the download.
+  if [ -z "$agree" ] && [ -n "$sums" ]; then
+    if grep -qi -e "$sha256" -e "$sha512" "$sums"; then
+      agree="The checksum the $project project posted next to the download matches."
+    elif grep -q -- "$file" "$sums"; then
+      fail "No. The checksum the $project project posted does NOT match this source." \
+           "Checksum for $file: $sumsurl"
+      rm -rf "$tmp"; return 1
+    else
+      notes+=("The $project project's checksum file doesn't list this file.")
+    fi
+  fi
+  [ -z "$agree" ] && [ -z "$signedwhat" ] && [ -z "$sums" ] \
+    && notes+=("The $project project publishes no signature or checksum to compare with.")
+  rm -rf "$tmp"; return 0
 }
 
 main() {
@@ -722,7 +765,7 @@ main() {
       's: { urls = s.urls or [ s.url or "" ]; hash = s.outputHash; mode = s.outputHashMode or "flat"; forge = (s ? rev) || (s ? gitRepoUrl); }' 2>/dev/null || true)
     if [ -z "$SRC" ]; then
       cant "The recipe doesn't download a single source." "There's nothing to re-download."
-      step 7 "Did the $PNAME project publish this exact source code?"
+      step 7 "Do independent records agree on this source?"
       cant "There's no single downloaded source to compare with the project's releases."
     else
       SRC_URLS=$(jq -r '.urls | join(",")' <<<"$SRC")
@@ -730,14 +773,19 @@ main() {
       info "The recipe downloads ${SRC_URLS%%,*}" \
            "and expects this fingerprint: $SRC_HASH"
       nixx build --no-link "$REF#$ATTR.src" >/dev/null 2>&1 || true
+      local SAME=false
       if nixx build --no-link --rebuild "$REF#$ATTR.src" >/dev/null 2>&1; then
+        SAME=true
         pass "Yes. We downloaded it again just now and it matches the fingerprint exactly."
       else
         fail "No. Today's download doesn't match the fingerprint in the recipe." \
              "The file on the server has changed since the recipe was written."
       fi
       SRC_PATH=$(nixx eval --raw "$REF#$ATTR.src.outPath" 2>/dev/null || true)
-      step7 "$PNAME" "$SRC_URLS" "$SRC_PATH" "$SRC_FORGE" "$SRC_MODE"
+      local RECIPE
+      RECIPE=$(nixx eval --raw "$REF#$ATTR.meta.position" 2>/dev/null || true)
+      RECIPE=${RECIPE%:*}; case "$RECIPE" in /nix/store/*-source/*) RECIPE=${RECIPE#/nix/store/*-source/} ;; *) RECIPE="" ;; esac
+      step7 "$PNAME" "$SRC_URLS" "$SRC_PATH" "$SRC_FORGE" "$SRC_MODE" "$SRC_HASH" "$REPO" "$REV" "$REVDATE" "$RECIPE" "$SAME"
     fi
   else
     step 5 "Can we find the code it was built from?"
@@ -760,7 +808,7 @@ main() {
 
   echo
   echo "Summary: $PNAME $PVER"
-  echo "   $PASSED passed$([ "$WEAK" -gt 0 ] && echo " ($WEAK weak)"), $FAILED failed, $NOTCHK not checked, $CANT can't check"
+  echo "   $PASSED passed, $FAILED failed, $NOTCHK not checked, $CANT can't check"
   local l; for l in ${SUMMARY[@]+"${SUMMARY[@]}"}; do echo "   $l"; done
   [ "$FAILED" = 0 ]
 }

@@ -3,7 +3,7 @@
 `flox audit` traces a package in a Flox environment back to where it came from: the signed binary, the build recipe, the pinned nixpkgs commit, the source code, and what the project itself published. Each link is checked with a hash or a signature, and the output says in plain words what could and couldn't be checked.
 
 ```
-binary on disk -> cache signature -> build recipe -> pinned nixpkgs commit -> source -> project's release signature
+binary on disk -> cache signature -> build recipe -> pinned nixpkgs commit -> source -> independent records (nixpkgs, project's signature)
 ```
 
 ```sh
@@ -120,7 +120,7 @@ flox audit --quick curl                    # signature and hash checks only
 4. **Has the copy on this machine been changed?** Nix re-hashes every file in the store path and compares it with the signed hash. A modified file fails here.
 5. **Does the recorded recipe really produce this build?** Evaluates the package again from the pinned nixpkgs commit. The result has to produce the exact output path that was signed.
 6. **Is the source code the same as when the recipe was written?** Downloads the source again and checks it against the hash in the recipe. Nix fails the download if the bytes don't match.
-7. **Did the project publish this exact source code?** Looks next to the download for a signature or checksum the project published, and checks the source against it. See [Step 7](#step-7-the-projects-own-release) below.
+7. **Do independent records agree on this source?** Finds when nixpkgs first recorded this source, and checks it against any signature or checksum the project published. See [Step 7](#step-7-independent-records) below.
 
 ### Packages published to a Flox catalog
 
@@ -128,35 +128,43 @@ Packages you or your team build and publish with Flox go through steps 1 to 4 th
 
 A package published to a catalog was built on the publisher's machine or CI. To check it end to end, rebuild it from that commit and compare the output path.
 
-## Step 7: the project's own release
+## Step 7: independent records
 
-Step 6 proves the source hasn't changed since the nixpkgs recipe was written. It can't tell whether the file was already wrong when the recipe was written: a compromised release server at that moment, or a recipe that pointed at the wrong file. Step 7 asks a different question: is that source what the project itself released?
+Step 6 proves today's download matches the hash in the nixpkgs recipe. Step 7 asks whether independent records agree that this is the right source, and shows when they first saw it.
 
-A signature is only as good as the reason to believe the key belongs to the project. If the download, the signature and the key all come from one place, whoever controls that place can replace all three. So step 7 says where the key came from, what that protects against, and what it doesn't. From strongest to weakest:
+**nixpkgs is the first record.** nixpkgs is a community project, separate from both Flox and the project that wrote the code. When a maintainer adds or updates a package, they download the source and write its hash into the recipe. That change is reviewed in public and kept in nixpkgs' git history, which is mirrored widely and can't be quietly rewritten. Step 7 looks up the commit that first recorded this hash and its date. For releases on GitHub it also shows how long after the release that was, often a few hours. If today's download still matches, the file hasn't changed since nixpkgs saw it. To swap it without anyone noticing, someone would have needed control of the download before nixpkgs recorded it, and to have kept serving the same file ever since.
 
-| Result | Where the key came from | Protects against | Doesn't protect against |
-|---|---|---|---|
-| `PASS`, "a key you supplied" | `FLOX_AUDIT_GPG_KEYS`, a key you got yourself | Someone who took over the download site, as long as you got the key through a channel they don't control | Nothing on the project's side; it's as good as the way you got the key |
-| `PASS`, "a keyring kept separately from the download server" | A curated keyring on a different system, such as kernel.org's keyring of release signers (git and other kernel.org releases) | Someone who takes over the download server | Someone who controls the keyring's operator (kernel.org) |
-| `PASS`, "a key the signer publishes on their own domain" | A public key directory, confirmed by the signer's own email domain through a Web Key Directory (xz, via tukaani.org) | Someone who takes over only the download site, or who uploads a fake key to a directory | Someone who controls the signer's domain |
-| `PASS`, "a key from the GNU project's keyring" | A curated keyring on the same server as the download (ftp.gnu.org) | Changes on mirrors or during download, and releases signed by someone the project hasn't listed | Someone who takes over that server |
-| `PASS`, "a key from the project's own repository" | The project's GitHub repository, where the release is also hosted (jq keeps its signatures and key in `sig/`) | Changes on mirrors or during download | Someone who takes over the GitHub account |
-| `PASS (weak)` | Only a public key directory (keys.openpgp.org or keyserver.ubuntu.com), where anyone can upload a key under any name | Shows the file hasn't changed since it was signed | Doesn't show who signed it |
-| `PASS`, "by a weaker check" | No signature; a checksum file posted next to the download | Download and packaging mistakes | Anyone who could change the download, since they could change the checksum too |
+**The project's own signature or checksum is the second record**, when the project publishes one. `flox audit` checks it against the same file and says where the signing key came from:
 
-The other results:
-
-| Result | What it means |
+| What step 7 says | Where the key came from |
 |---|---|
-| `FAIL` | The signature or checksum doesn't match, the project's signed checksum list doesn't include this file, or the signing key changed since an earlier audit. |
-| `NOT CHECKED` | The release is signed but no key could be found, or the signature names only a short key ID, which isn't safe to look up. |
-| `CAN'T CHECK` | The source is an archive GitHub generated (the project never published those exact bytes), or the project published no checksum or signature. |
+| key you supplied | `FLOX_AUDIT_GPG_KEYS`, a key you got yourself. The strongest, as long as you got it through a channel the download site doesn't control. |
+| key from kernel.org's keyring, kept separately from the downloads | A curated keyring on a different system from the download server (git and other kernel.org releases). |
+| key the signer also publishes on their own domain | A public key directory, confirmed by the signer's own email domain (xz, via tukaani.org). |
+| key from the GNU project's keyring | A curated keyring on the same server as the download (ftp.gnu.org). |
+| key from the project's GitHub repository | The same GitHub repository as the download (jq keeps its signatures and key in `sig/`). |
+| checksum posted next to the download | No signature, only a checksum file on the same site. |
+
+When both records agree, step 7 says "two independent sources agree". When the project publishes nothing to compare with, or its key could only be found in a public key directory (where anyone can upload a key under any name), step 7 still passes on the nixpkgs record and says what's missing.
+
+Step 7 fails if:
+
+- today's download doesn't match what nixpkgs recorded (step 6 fails too)
+- the project's signature or checksum doesn't match the file
+- the project's signed checksum list doesn't include the file
+- the project's signing key changed since an earlier audit
 
 Keys are only ever looked up by the full fingerprint in the signature, and a key is only used if its fingerprint matches exactly.
 
+### Looking up the nixpkgs record
+
+Finding the first commit uses a few GitHub API calls. `flox audit` uses the GitHub CLI (`gh`) if you're logged in, or `GITHUB_TOKEN` if it's set; otherwise it calls the API without a login, which GitHub limits to 60 requests an hour. If the lookup fails, step 7 falls back to the date of the nixpkgs commit your lockfile pins and says "since at least" that date.
+
+If the recipe moved to a new file, the history may stop at the move, and step 7 also says "since at least".
+
 ### Confirming keys yourself
 
-To get the strongest result, download each project's key from its own website and pass it in:
+To make the second record as strong as possible, download each project's key from its own website and pass it in:
 
 ```sh
 curl -fsSLo ~/keys/curl.asc https://daniel.haxx.se/mykey.asc
@@ -168,19 +176,6 @@ Separate several key files with `:`.
 ### Remembered keys
 
 The first time `flox audit` sees a valid signature for a project, it saves the signing key's fingerprint in `~/.config/flox-audit/known-keys` (or `$FLOX_AUDIT_KNOWN_KEYS`). If a later release is signed with a different key, step 7 fails and shows both fingerprints. Projects do change keys, so check the project's announcements. If the change is expected, delete the old line from the file.
-
-### How often each result appears
-
-We sampled 105 common packages from nixos-25.11. About half (50) publish a signed release tarball. Without any keys supplied:
-
-- 23 matched a key in the GNU project's keyring (all the GNU packages)
-- 1 matched through the signer's own domain (xz, via tukaani.org)
-- 21 found the key only in a public directory (`PASS (weak)`), including curl, openssl, openssh, git, python3, zlib and nginx
-- 5 can't be looked up safely because the signature names only a short key ID (cargo, rustc, file, flex, nmap)
-
-Most of the rest are GitHub-generated archives, which step 7 can't check.
-
-These counts are from before 0.3.2. Since then, releases hosted on kernel.org (git among them) get their key from kernel.org's keyring of release signers, so they pass with a keyring kept separately from the download server instead of `PASS (weak)`. jq's signature and key are now found in its own repository, so it passes with a signature instead of only a checksum.
 
 ## Reading the output
 
@@ -211,7 +206,7 @@ FLOX_AUDIT_EXTRA_KEYS="mycompany-1:..." flox audit my-tool
 
 - `-r` reads the lockfile Flox keeps for that environment under `~/.cache/flox/remote/`. Activate the environment once on the machine first.
 - Steps 6 and 7 need the package to have a single `src`. Packages built from several sources show a note and skip the check.
-- Step 7 can't detect a project whose own release was compromised by a maintainer. Signatures prove who released a file, not that the code is safe. The 2024 xz backdoor was in a properly signed release.
+- Step 7 can't detect a release that was bad from the start. The records show the file hasn't changed and who signed it, not that the code is safe. The 2024 xz backdoor was in a properly signed release that nixpkgs recorded.
 - `flox audit` checks one package at a time.
 
 ## License
