@@ -131,10 +131,10 @@ Each step has a mark: `✔` passed, `✘` failed, `?` couldn't be checked, `–`
 
 ### Packages from nixpkgs
 
-1. **Name → version.** Finds the package in `.flox/env/manifest.lock` and shows its version and the nixpkgs commit the recipe comes from, with a link.
+1. **Name → version.** Shows the manifest lines that ask for the package and the lockfile that pins it, then its version and the nixpkgs commit the recipe comes from. When the manifest and lockfile are committed and pushed to GitHub, each gets a link to that commit (the manifest link goes to the exact line). For a FloxHub environment (`-r owner/name`, or a directory created by `flox pull`), it also shows the environment's FloxHub page. If the manifest isn't on disk, it's read with `flox list -c`, or from the copy Flox records inside the lockfile.
 2. **Version → build.** Shows the exact build (Nix store path) and recipe (`.drv`) the lockfile recorded, and the content hash from the cache's signed record. If the build is on this machine, Nix re-hashes every file and the result has to match that signed hash. A modified file, or a copy built somewhere else, fails here.
 3. **Build → signature.** Shows the cache record (`.narinfo`), who signed it and the full public key, and checks the signature with `nix store verify` using only the keys listed below. It also says who signed the copy on this machine.
-4. **Build → upstream source.** Reads the recipe from the pinned nixpkgs commit and shows the recipe file (with a link to the line), the source URL and its sha256 in hex, the upstream GitHub repository, the release tag and the commit it points to. The build path is computed from the recipe, so a recipe that names this source and gives this build path ties the two together. That second part is step 5.
+4. **Build → upstream source.** Reads the recipe from the pinned nixpkgs commit and shows the recipe file, with a link to the lines that set the version, the source and its hash, the source URL and its sha256 in hex, the upstream GitHub repository, the release tag and the commit it points to. The build path is computed from the recipe, so a recipe that names this source and gives this build path ties the two together. That second part is step 5.
 5. **Recipe re-checked.** Compares the recipe and build path the pinned nixpkgs commit gives today with the ones in the lockfile. The build path has to match. This doesn't rebuild the program.
 6. **Source re-downloaded.** Downloads the source again from the URL in the recipe, hashes it, and shows the expected and actual hashes side by side.
 7. **Independent records agree.** Shows the project's own signature or checksum list and the signing key, and the nixpkgs commit that first recorded this hash, with links. See [Step 7](#step-7-independent-records) below.
@@ -223,7 +223,7 @@ FLOX_AUDIT_EXTRA_KEYS="mycompany-1:..." flox audit my-tool
 
 ## Limits
 
-- `-r` reads the lockfile Flox keeps for that environment under `~/.cache/flox/remote/`. Activate the environment once on the machine first.
+- `-r` reads the lockfile Flox keeps for that environment under `~/.cache/flox/remote/`. Activate the environment once on the machine first. A directory created by `flox pull` uses its own `.flox/env/manifest.lock` if there is one, and otherwise that same cache.
 - Steps 4, 6 and 7 need the package to have a single `src`. Packages built from several sources show a note and skip the check.
 - Step 7 can't detect a release that was bad from the start. The records show the file hasn't changed and who signed it, not that the code is safe. The 2024 xz backdoor was in a properly signed release that nixpkgs recorded.
 - `flox audit` checks one package at a time.

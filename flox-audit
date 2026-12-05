@@ -3,7 +3,7 @@
 # Copyright (c) 2026 James Bayer. MIT License; see LICENSE.
 set -euo pipefail
 
-VERSION="0.5.0"
+VERSION="0.6.0"
 
 usage() {
   cat <<'EOF'
@@ -423,6 +423,60 @@ to_sri() {
   esac
 }
 
+# The line in <file> nearest to line <near> (within 30 lines) that contains
+# any of the given forms of a hash.
+hash_line() {
+  local file=$1 near=$2 f n d best="" bestd=31; shift 2
+  for f in "$@"; do
+    [ -n "$f" ] || continue
+    while IFS= read -r n; do
+      d=$((n - near)); [ "$d" -lt 0 ] && d=$((-d))
+      [ "$d" -lt "$bestd" ] && { best=$n; bestd=$d; }
+    done < <(grep -nF -- "$f" "$file" 2>/dev/null | cut -d: -f1)
+  done
+  echo "$best"
+}
+
+# The manifest lines that install <id>, as "<line number>:<text>": keys like
+# id.pkg-path or "id".version in [install], or the lines of an [install.id]
+# table.
+manifest_entry() {
+  awk -v id="$1" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    /^[ \t]*\[/ {
+      t = trim($0); intable = (t == "[install." id "]" || t == "[install.\"" id "\"]")
+      ininstall = (t == "[install]"); next
+    }
+    intable && trim($0) != "" && $0 !~ /^[ \t]*#/ { print NR ":" trim($0); next }
+    ininstall {
+      t = trim($0)
+      if (index(t, id ".") == 1 || index(t, "\"" id "\".") == 1 || t ~ ("^\"?" id "\"?[ \t]*=")) print NR ":" t
+    }'
+}
+
+# A GitHub link to <file> at the commit checked out, if the file is committed,
+# unchanged, and that commit is on a remote. Prints nothing otherwise.
+git_link() {
+  local file=$1 dir root rel url head
+  command -v git >/dev/null || return 1
+  dir=$(cd "$(dirname "$file")" && pwd) || return 1
+  root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 1
+  rel=${dir#"$root"}; rel=${rel#/}; rel=${rel:+$rel/}$(basename "$file")
+  git -C "$root" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || return 1
+  git -C "$root" diff --quiet HEAD -- "$rel" 2>/dev/null || return 1
+  head=$(git -C "$root" rev-parse HEAD 2>/dev/null) || return 1
+  [ -n "$(git -C "$root" branch -r --contains "$head" 2>/dev/null)" ] || return 1
+  url=$(git -C "$root" remote get-url origin 2>/dev/null) || return 1
+  case "$url" in
+    git@github.com:*) url="https://github.com/${url#git@github.com:}" ;;
+    ssh://git@github.com/*) url="https://github.com/${url#ssh://git@github.com/}" ;;
+    https://github.com/*) ;;
+    *) return 1 ;;
+  esac
+  url=${url%.git}; url=${url%/}
+  echo "$url/blob/$head/$rel"
+}
+
 # The commit a GitHub tag points to, following annotated tags.
 tag_commit() {
   local repo=$1 tag=$2 j t s
@@ -737,13 +791,42 @@ main() {
     echo "flox audit: needs Nix $MIN_NIX or newer (found ${NIX_VER:-unknown})" >&2; exit 2
   fi
 
-  local LOCK
+  # Where the environment lives. HUB is owner/name for a FloxHub environment:
+  # one given with -r, or a local .flox directory that `flox pull` created
+  # (its env.json names an owner).
+  local LOCK HUB="" REMOTE_DIR
   if [ -n "$REMOTE" ]; then
-    LOCK="${XDG_CACHE_HOME:-$HOME/.cache}/flox/remote/$REMOTE/.flox/env/manifest.lock"
+    HUB=$REMOTE
+    REMOTE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/flox/remote/$REMOTE/.flox/env"
+    LOCK="$REMOTE_DIR/manifest.lock"
     [ -f "$LOCK" ] || { echo "flox audit: no local lockfile for $REMOTE; run 'flox activate -r $REMOTE' once first" >&2; exit 2; }
   else
+    local owner
+    owner=$(jq -r '.owner // empty' "$DIR/.flox/env.json" 2>/dev/null || true)
+    [ -n "$owner" ] && HUB="$owner/$(jq -r '.name // empty' "$DIR/.flox/env.json")"
     LOCK="$DIR/.flox/env/manifest.lock"
-    [ -f "$LOCK" ] || { echo "flox audit: no Flox environment lockfile at $LOCK" >&2; exit 2; }
+    if [ ! -f "$LOCK" ] && [ -n "$HUB" ]; then
+      REMOTE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/flox/remote/$HUB/.flox/env"
+      [ -f "$REMOTE_DIR/manifest.lock" ] && LOCK="$REMOTE_DIR/manifest.lock"
+    fi
+    if [ ! -f "$LOCK" ]; then
+      if [ -n "$HUB" ]; then
+        echo "flox audit: $DIR is the FloxHub environment $HUB, and no lockfile for it was found on this machine." >&2
+        echo "Run 'flox activate -r $HUB' once, then 'flox audit -r $HUB <package>'." >&2
+      else
+        echo "flox audit: no Flox environment lockfile at $LOCK" >&2
+      fi
+      exit 2
+    fi
+  fi
+  # The manifest the lockfile was made from: next to the lockfile, or from flox.
+  local MANIFEST="${LOCK%.lock}.toml" MANIFEST_TEXT="" MANIFEST_FROM=""
+  if [ -f "$MANIFEST" ]; then
+    MANIFEST_TEXT=$(cat "$MANIFEST"); MANIFEST_FROM=$MANIFEST
+  elif command -v flox >/dev/null; then
+    if [ -n "$REMOTE" ]; then MANIFEST_TEXT=$(flox list -c -r "$REMOTE" 2>/dev/null || true)
+    else MANIFEST_TEXT=$(flox list -c -d "$DIR" 2>/dev/null || true); fi
+    [ -n "$MANIFEST_TEXT" ] && MANIFEST_FROM="flox list -c"
   fi
 
   # Nix signing keys this check trusts. Verify them against each publisher's docs.
@@ -794,8 +877,48 @@ main() {
 
   # ---- 1. name -> version
   begin 1 "Name $ARROW version"
-  say "\"$PKG\" in your environment is locked to one exact version."
+  local MLINES="" MFIRST="" MLINK=""
+  if [ -n "$MANIFEST_TEXT" ]; then
+    MLINES=$(manifest_entry "$PKG" <<<"$MANIFEST_TEXT")
+    MFIRST=$(head -1 <<<"$MLINES" | cut -d: -f1)
+    [ -f "$MANIFEST_FROM" ] && MLINK=$(git_link "$MANIFEST_FROM" || true)
+  fi
+  local RECORDED=""
+  [ -n "$MLINES" ] || RECORDED=$(jq -r --arg p "$PKG" '.manifest.install[$p] // {} | to_entries[]
+                 | "\($p).\(.key) = \(.value | tojson)"' "$LOCK" 2>/dev/null || true)
+  if [ -n "$MLINES$RECORDED" ]; then
+    say "Your environment's manifest asks for \"$PKG\", and its lockfile pins it to one exact version."
+  else
+    say "\"$PKG\" in your environment is locked to one exact version."
+  fi
+  if [ -n "$HUB" ]; then
+    row "Environment:" "$HUB on FloxHub" "https://hub.flox.dev/$HUB"
+  fi
+  if [ -n "$MANIFEST_FROM" ]; then
+    local mloc=$MANIFEST_FROM
+    [ "$MANIFEST_FROM" = "flox list -c" ] && mloc="from 'flox list -c${REMOTE:+ -r $REMOTE}'"
+    row "Manifest:" "$mloc${MFIRST:+ (line $MFIRST)}"
+    [ -n "$MLINK" ] && row "" "$MLINK${MFIRST:+#L$MFIRST}"
+    if [ -n "$MLINES" ]; then
+      local ml first=1
+      while IFS= read -r ml; do
+        if [ $first = 1 ]; then row "Asks for:" "${ml#*:}"; first=0; else row "" "${ml#*:}"; fi
+      done <<<"$MLINES"
+    fi
+  else
+    if [ -n "$RECORDED" ]; then
+      row "Manifest:" "the copy recorded inside the lockfile${HUB:+ (full manifest on FloxHub)}"
+      local ml first=1
+      while IFS= read -r ml; do
+        if [ $first = 1 ]; then row "Asks for:" "$ml"; first=0; else row "" "$ml"; fi
+      done <<<"$RECORDED"
+    else
+      rowp "Manifest:" "not found on this machine${HUB:+; see it on FloxHub}"
+    fi
+  fi
   row "Lockfile:" "$LOCK"
+  local LLINK; LLINK=$(git_link "$LOCK" || true)
+  [ -n "$LLINK" ] && row "" "$LLINK"
   row "Package:" "$PNAME ${PVER:-(no version recorded)}"
   if [ "$KIND" = nixpkgs ]; then
     row "Recipe from:" "nixpkgs (the Nix package collection), github.com/$REPO"
@@ -951,6 +1074,8 @@ audit_nixpkgs() {
       drv = t p.drvPath;
       out = t (builtins.getAttr "'"$OUTNAME"'" p).outPath;
       pos = t (p.meta.position or null);
+      srcpos = t (builtins.unsafeGetAttrPos "src" p);
+      verpos = t (builtins.unsafeGetAttrPos "version" p);
       src = if builtins.isAttrs s then {
         urls = t (s.urls or [ (s.url or "") ]);
         hash = t (s.outputHash or null);
@@ -1006,6 +1131,32 @@ audit_nixpkgs() {
     upstream_of "$SRC_URL" "$s_owner" "$s_repo" "$s_rev" "$s_tag" "$s_git"
   fi
 
+  # Point the recipe link at the lines that set the version, the source and
+  # its hash, when Nix knows where src is defined. Otherwise use meta.position.
+  local SPOS_FILE SPOS_LINE VPOS_FILE VPOS_LINE L_FROM="" L_TO="" L_WHAT=""
+  SPOS_FILE=$(ev .srcpos.file); SPOS_LINE=$(ev .srcpos.line)
+  VPOS_FILE=$(ev .verpos.file); VPOS_LINE=$(ev .verpos.line)
+  case "$SPOS_FILE" in /nix/store/*-source/*) ;; *) SPOS_FILE="" ;; esac
+  if [ "$HAS_SRC" = true ] && [ -n "$SPOS_FILE" ] && [ -f "$SPOS_FILE" ] && [ -n "$SPOS_LINE" ]; then
+    RECIPE=${SPOS_FILE#/nix/store/*-source/}
+    L_FROM=$SPOS_LINE; L_TO=$SPOS_LINE; L_WHAT="source"
+    if [ "$VPOS_FILE" = "$SPOS_FILE" ] && [ -n "$VPOS_LINE" ] && [ "$VPOS_LINE" -le "$SPOS_LINE" ] \
+       && [ $((SPOS_LINE - VPOS_LINE)) -le 10 ]; then
+      L_FROM=$VPOS_LINE; L_WHAT="version, source"
+    fi
+    local hl
+    hl=$(hash_line "$SPOS_FILE" "$SPOS_LINE" "$SRC_HASH" "$(to_sri "$SRC_HASH" "$SRC_ALGO" || true)" \
+         "$(nixx hash convert --to nix32 "$(to_sri "$SRC_HASH" "$SRC_ALGO" || echo x)" 2>/dev/null || true)" "$SRC_HEX")
+    if [ -n "$hl" ]; then
+      [ "$hl" -lt "$L_FROM" ] && L_FROM=$hl
+      [ "$hl" -gt "$L_TO" ] && L_TO=$hl
+      L_WHAT="$L_WHAT and hash"
+    fi
+    case "$L_WHAT" in "version, source") L_WHAT="version and source" ;; esac
+  elif [ -n "$RECIPE" ] && [ -n "$LINE" ]; then
+    L_FROM=$LINE; L_TO=$LINE
+  fi
+
   # ---- 4. build -> upstream source
   begin 4 "Build $ARROW upstream source"
   local s4=pass
@@ -1018,7 +1169,12 @@ audit_nixpkgs() {
     else say "The recipe for this build downloads its source from $host."; fi
   fi
   if [ -n "$RECIPE" ]; then
-    row "Recipe file:" "$RECIPE" "https://github.com/$REPO/blob/$REV/$RECIPE${LINE:+#L$LINE}"
+    local anchor="" lines=""
+    if [ -n "$L_FROM" ]; then
+      anchor="#L$L_FROM"; lines="line $L_FROM"
+      [ "$L_TO" != "$L_FROM" ] && { anchor="$anchor-L$L_TO"; lines="lines $L_FROM-$L_TO"; }
+    fi
+    row "Recipe file:" "$RECIPE${lines:+ ($lines${L_WHAT:+: $L_WHAT})}" "https://github.com/$REPO/blob/$REV/$RECIPE$anchor"
   fi
   if [ "$HAS_SRC" = true ]; then
     row "Source:" "$SRC_URL"
